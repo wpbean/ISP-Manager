@@ -36,6 +36,8 @@ export const HEADER_H = 58;
 export const ROW_H = 24;
 export const PAD = 6;
 const LEAF_GAP = 64;
+/** Customer leaf pill width (`w-[176px]`). */
+const LEAF_W = 176;
 /** Splitters-inside strip at the bottom of a TJ box. */
 const BOX_FOOT_H = 34;
 /** One-line notes strip under a TJ box header (only when it has notes). */
@@ -588,6 +590,10 @@ interface BuildOpts {
   onToggle: (boxId: string) => void;
   onAddSplitter: (boxId: string) => void;
   onSelectNode: (id: string) => void;
+  /** Auto layout: computed positions override the saved ones. */
+  layout?: ReadonlyMap<string, { x: number; y: number }>;
+  /** Nothing can be dragged (auto layout). */
+  locked?: boolean;
 }
 
 /** Collapsed TJ box a node is hidden in (nested splitter of a collapsed box). */
@@ -607,9 +613,9 @@ function buildNodes(net: FiberNetwork, o: BuildOpts): Node[] {
     top.push({
       id: n.id,
       type: FLOW_TYPE[n.type],
-      position: { x: n.posX, y: n.posY },
+      position: o.layout?.get(n.id) ?? { x: n.posX, y: n.posY },
       data: { node: n, ...shared, expanded: expanded.has(n.id) } satisfies NodeData,
-      draggable: canManage,
+      draggable: canManage && !o.locked,
       selected: sel?.kind === 'node' && sel.id === n.id,
     });
     // Splitters inside an expanded box: stacked under the box's splice rows, moving with the box.
@@ -623,6 +629,8 @@ function buildNodes(net: FiberNetwork, o: BuildOpts): Node[] {
         position: { x: NEST_INSET, y },
         data: { node: s, ...shared, nested: true } satisfies NodeData,
         draggable: false,
+        // Its box is draggable: a finger starting a drag here must not pan the whole canvas instead.
+        ...(canManage && !o.locked ? { className: 'nopan' } : {}),
         selected: sel?.kind === 'node' && sel.id === s.id,
       });
       y += nodeHeight(s) + NEST_GAP;
@@ -753,9 +761,11 @@ interface Props {
   apiRef: Ref<SchematicApi>;
   /** Phone / portrait tablet: drop the minimap to free up the canvas. */
   compact?: boolean;
+  /** Auto layout positions (see `autoLayout`); nodes are not draggable while set. */
+  layout?: ReadonlyMap<string, { x: number; y: number }>;
 }
 
-function Canvas({ net, ix, selection, onSelect, canManage, onConnect, onCreateAt, onMoved, expanded, onToggleBox, onAddSplitter, apiRef, compact }: Props) {
+function Canvas({ net, ix, selection, onSelect, canManage, onConnect, onCreateAt, onMoved, expanded, onToggleBox, onAddSplitter, apiRef, compact, layout }: Props) {
   const touch = useMediaQuery(TOUCH_QUERY);
   const { theme } = useTheme();
   const rf = useReactFlow();
@@ -769,11 +779,11 @@ function Canvas({ net, ix, selection, onSelect, canManage, onConnect, onCreateAt
       setNodes((prev) => {
         // Keep measured sizes so rebuilt nodes don't flash while React Flow re-measures them.
         const measured = new Map(prev.map((n) => [n.id, n.measured]));
-        const built = buildNodes(net, { ix, sel: selection, canManage, expanded, onToggle: onToggleBox, onAddSplitter, onSelectNode: selectNode });
+        const built = buildNodes(net, { ix, sel: selection, canManage, expanded, onToggle: onToggleBox, onAddSplitter, onSelectNode: selectNode, layout, locked: !!layout });
         // Boxes change height when expanded/collapsed: let React Flow re-measure those.
         return built.map((n) => (n.type === 'box' ? n : { ...n, measured: measured.get(n.id) }));
       }),
-    [net, ix, selection, canManage, expanded, onToggleBox, onAddSplitter, selectNode, setNodes],
+    [net, ix, selection, canManage, expanded, onToggleBox, onAddSplitter, selectNode, setNodes, layout],
   );
   useEffect(() => setEdges(buildEdges(net, ix, selection, expanded, selectLink)), [net, ix, selection, expanded, selectLink, setEdges]);
 
@@ -851,6 +861,7 @@ function Canvas({ net, ix, selection, onSelect, canManage, onConnect, onCreateAt
       maxZoom={2}
       deleteKeyCode={null}
       nodesConnectable={canManage}
+      nodesDraggable={canManage && !layout}
       isValidConnection={isValidConnection}
       onConnect={handleConnect}
       connectionLineStyle={{ stroke: '#FCD535', strokeWidth: 2.5 }}
@@ -897,41 +908,109 @@ export function Schematic(props: Props) {
   );
 }
 
-/** Left-to-right layered layout: OLTs in column 0, each hop one column right. Nested splitters ride inside their box. */
+/** Width a node takes on the canvas, including the customer leaves hanging off its ports. */
+function displayWidth(n: FiberNode, ix: NetIndex, expanded: ReadonlySet<string>, withCustomers: ReadonlySet<string>): number {
+  const hasLeaves = (id: string) => withCustomers.has(id);
+  if (n.type === 'TJ_BOX') {
+    const leaves = expanded.has(n.id) && boxSplitters(ix, n.id).some((s) => hasLeaves(s.id));
+    return leaves ? NEST_INSET + NESTED_W + LEAF_GAP + LEAF_W : BOX_W;
+  }
+  return NODE_W + (hasLeaves(n.id) ? LEAF_GAP + LEAF_W : 0);
+}
+
+/**
+ * Tidy left-to-right tree: OLTs are roots, each hop is one column to the right, a device sits level with
+ * its first branch and branches stack under each other in port order, so they never overlap.
+ * Nested splitters ride inside their box; a TJ box that only feeds an OLT (uplink) sits just left of it.
+ */
 export function autoLayout(net: FiberNetwork, ix: NetIndex, expanded: ReadonlySet<string>, canManage: boolean): { id: string; x: number; y: number }[] {
-  const COL_W = NODE_W + LEAF_GAP + 176 + 80;
-  const GAP_Y = 36;
-  const depth = new Map<string, number>();
-  const order: string[] = [];
-  // A splitter inside a box shares the box's column.
+  const GAP_X = 96;
+  const GAP_Y = 32;
+  const TREE_GAP = 72;
   const anchor = (id: string) => nestBox(ix, ix.nodes.get(id))?.id ?? id;
-  const roots = net.nodes.filter((n) => !nestBox(ix, n) && !ix.into.get(n.id)?.length).sort((a, b) => (a.type === 'OLT' ? -1 : 0) - (b.type === 'OLT' ? -1 : 0));
-  const visit = (id: string, d: number, trail: Set<string>) => {
-    if (trail.has(id)) return;
-    if ((depth.get(id) ?? -1) < d) depth.set(id, d);
-    if (!order.includes(id)) order.push(id);
-    const next = new Set(trail).add(id);
-    // Outputs of this node and of the splitters inside it.
-    const outs = [id, ...(ix.nodes.get(id)?.type === 'TJ_BOX' ? boxSplitters(ix, id).map((s) => s.id) : [])].flatMap((x) => ix.out.get(x) ?? []);
-    for (const l of outs.sort((a, b) => (a.fromPort ?? 0) - (b.fromPort ?? 0))) {
-      const t = anchor(l.toNodeId);
-      if (t !== id) visit(t, d + 1, next);
+  const isOlt = (id: string) => ix.nodes.get(id)?.type === 'OLT';
+  const byName = (a: FiberNode, b: FiberNode) => a.name.localeCompare(b.name, undefined, { numeric: true });
+  const top = net.nodes.filter((n) => !nestBox(ix, n));
+
+  // Cables leaving a placed device (its own ports, then the splitters inside it), in port order.
+  const outsOf = (id: string) => {
+    const n = ix.nodes.get(id);
+    const srcs = [id, ...(n?.type === 'TJ_BOX' ? boxSplitters(ix, id).map((s) => s.id) : [])];
+    return srcs.flatMap((s) => [...(ix.out.get(s) ?? [])].sort((a, b) => (a.fromPort ?? 0) - (b.fromPort ?? 0)));
+  };
+  const fedFrom = (n: FiberNode) => (ix.into.get(n.id) ?? []).some((l) => anchor(l.fromNodeId) !== n.id);
+
+  // Spanning tree, breadth first so every device hangs off its shallowest feed.
+  const kids = new Map<string, string[]>();
+  const depth = new Map<string, number>();
+  const grow = (root: string) => {
+    if (depth.has(root)) return;
+    depth.set(root, 0);
+    const queue = [root];
+    while (queue.length) {
+      const id = queue.shift()!;
+      for (const l of outsOf(id)) {
+        const t = anchor(l.toNodeId);
+        if (t === id || isOlt(t) || depth.has(t)) continue;
+        depth.set(t, depth.get(id)! + 1);
+        (kids.get(id) ?? kids.set(id, []).get(id)!).push(t);
+        queue.push(t);
+      }
     }
   };
-  roots.forEach((r) => visit(r.id, 0, new Set()));
-  net.nodes.forEach((n) => !nestBox(ix, n) && !depth.has(n.id) && visit(n.id, 0, new Set()));
-
-  const cursor = new Map<number, number>();
-  const y = new Map<string, number>();
-  const res: { id: string; x: number; y: number }[] = [];
-  for (const id of order) {
-    const n = ix.nodes.get(id)!;
-    const d = depth.get(id)!;
-    const parentY = ix.into.get(id)?.map((l) => y.get(anchor(l.fromNodeId))).find((v) => v != null) ?? 0;
-    const top = Math.max(cursor.get(d) ?? 0, parentY);
-    y.set(id, top);
-    cursor.set(d, top + displayHeight(n, ix, expanded, canManage) + GAP_Y);
-    res.push({ id, x: d * COL_W, y: top });
+  const olts = top.filter((n) => n.type === 'OLT').sort(byName);
+  olts.forEach((n) => grow(n.id));
+  // Boxes whose only job is the uplink into an OLT.
+  const feeder = new Map<string, string>();
+  for (const n of top.filter((n) => n.type !== 'OLT' && !depth.has(n.id) && !fedFrom(n)).sort(byName)) {
+    const outs = outsOf(n.id);
+    const olt = outs.length && outs.every((l) => isOlt(anchor(l.toNodeId))) ? anchor(outs[0]!.toNodeId) : null;
+    if (olt && !feeder.has(olt)) {
+      feeder.set(olt, n.id);
+      depth.set(n.id, -1);
+    } else grow(n.id);
   }
-  return res;
+  // Anything left is part of a loop or fed only by itself.
+  const rest = top.filter((n) => !depth.has(n.id)).sort(byName);
+  rest.forEach((n) => grow(n.id));
+  const roots = [...olts, ...top.filter((n) => n.type !== 'OLT' && depth.get(n.id) === 0 && !olts.includes(n)).sort(byName)];
+
+  // Columns as wide as their widest device.
+  const withCustomers = new Set(net.customers.filter((c) => c.splitterPort != null).map((c) => c.fiberNodeId));
+  const colW = new Map<number, number>();
+  for (const n of top) {
+    const d = depth.get(n.id)!;
+    colW.set(d, Math.max(colW.get(d) ?? 0, displayWidth(n, ix, expanded, withCustomers)));
+  }
+  const cols = [...colW.keys()].sort((a, b) => a - b);
+  const colX = new Map<number, number>();
+  cols.reduce((x, d) => (colX.set(d, x), x + colW.get(d)! + GAP_X), 0);
+
+  const height = (id: string) => displayHeight(ix.nodes.get(id)!, ix, expanded, canManage);
+  const y = new Map<string, number>();
+  const place = (id: string, at: number): number => {
+    y.set(id, at);
+    let bottom = at + height(id);
+    let next = at;
+    for (const k of kids.get(id) ?? []) {
+      const b = place(k, next);
+      bottom = Math.max(bottom, b);
+      next = b + GAP_Y;
+    }
+    return bottom;
+  };
+  let cursor = 0;
+  for (const r of roots) {
+    let bottom = place(r.id, cursor);
+    const f = feeder.get(r.id);
+    if (f) {
+      y.set(f, cursor);
+      bottom = Math.max(bottom, cursor + height(f));
+    }
+    cursor = bottom + TREE_GAP;
+  }
+  // A feeder whose OLT is missing still needs a spot.
+  for (const n of top) if (!y.has(n.id)) (y.set(n.id, cursor), (cursor += height(n.id) + TREE_GAP));
+
+  return top.map((n) => ({ id: n.id, x: colX.get(depth.get(n.id)!)!, y: y.get(n.id)! }));
 }

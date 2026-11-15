@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { toast } from 'sonner';
-import { ChevronsDownUp, ChevronsUpDown, Crosshair, LayoutGrid, List, Map as MapIcon, Maximize, MousePointerClick, PanelBottomOpen, Redo2, Undo2, Workflow, X } from 'lucide-react';
+import { ChevronsDownUp, ChevronsUpDown, Crosshair, LayoutGrid, List, Map as MapIcon, Maximize, MousePointerClick, Move, PanelBottomOpen, Redo2, Undo2, Workflow, X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { FIBER_NODE_LABELS, FIBER_NODE_TYPES, type FiberLink, type FiberNode, type FiberNodeType } from '@isp/shared';
 import { useAuth } from '@/lib/auth';
@@ -13,7 +13,7 @@ import { distanceM, fmtLength, indexNetwork, nextName, nodePos, polylineM, type 
 import { Button, Card, EmptyState, PageLoader } from '@/components/ui';
 import { autoLayout, displayHeight, nestBox, Schematic, type LinkDraft, type SchematicApi } from './Schematic';
 import { currentPosition, NetworkMap } from './NetworkMap';
-import { COMPACT_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
+import { COMPACT_QUERY, TOUCH_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { CustomerInspector, LinkInspector, NewLinkModal, NODE_ICON, NodeInspector, Overview } from './Inspector';
 import { DND_TYPE, type Selection } from './types';
 
@@ -31,6 +31,20 @@ function loadExpanded(): Set<string> {
   } catch {
     return new Set();
   }
+}
+
+/** Schematic layout: computed from the topology (nothing draggable) or the saved, hand-placed positions. */
+type LayoutMode = 'auto' | 'manual';
+const LAYOUT_KEY = 'isp.network.layout';
+function loadLayoutMode(): LayoutMode {
+  try {
+    const v = localStorage.getItem(LAYOUT_KEY);
+    if (v === 'auto' || v === 'manual') return v;
+  } catch {
+    /* storage blocked */
+  }
+  // Fingers pan and drag with the same gesture: phones/tablets start on the tidy, locked layout.
+  return window.matchMedia(TOUCH_QUERY).matches ? 'auto' : 'manual';
 }
 
 export function NetworkBuilderPage() {
@@ -69,6 +83,21 @@ export function NetworkBuilderPage() {
     [setExpanded],
   );
   const expandBox = useCallback((id: string) => setExpanded((prev) => (prev.has(id) ? new Set(prev) : new Set(prev).add(id))), [setExpanded]);
+
+  const [layoutMode, setLayoutModeState] = useState<LayoutMode>(loadLayoutMode);
+  const setLayoutMode = (m: LayoutMode) => {
+    setLayoutModeState(m);
+    try {
+      localStorage.setItem(LAYOUT_KEY, m);
+    } catch {
+      /* storage blocked */
+    }
+    setTimeout(() => flow.current?.fitView(), 50);
+  };
+  const autoPositions = useMemo(
+    () => (net && ix && layoutMode === 'auto' ? new Map(autoLayout(net, ix, expanded, canManage).map((p) => [p.id, p])) : undefined),
+    [net, ix, expanded, canManage, layoutMode],
+  );
 
   const createNode = useCreateNode();
   const updateNode = useUpdateNode();
@@ -383,19 +412,44 @@ export function NetworkBuilderPage() {
           )}
           {view === 'schematic' && !empty && (
             <>
-              {canManage && (
+              <div className="flex shrink-0 items-center gap-1 rounded-lg border border-hairline bg-surface p-1" role="radiogroup" aria-label="Layout">
+                {(
+                  [
+                    ['auto', 'Auto layout', LayoutGrid, 'Arrange devices automatically from the cabling (locked, easy to pan on a phone)'],
+                    ['manual', 'Free layout', Move, 'Use your own saved positions; drag devices to move them'],
+                  ] as const
+                ).map(([m, label, Icon, title]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    role="radio"
+                    aria-checked={layoutMode === m}
+                    aria-label={label}
+                    title={title}
+                    onClick={() => setLayoutMode(m)}
+                    className={clsx(
+                      'flex h-9 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium whitespace-nowrap transition-colors sm:h-8',
+                      layoutMode === m ? 'bg-surface-2 text-strong' : 'text-muted-strong hover:text-strong',
+                    )}
+                  >
+                    <Icon className={clsx('size-4', layoutMode === m && 'text-accent')} /> <span className="hidden sm:inline">{label}</span>
+                  </button>
+                ))}
+              </div>
+              {canManage && layoutMode === 'manual' && (
                 <Button
                   variant="secondary"
                   size="sm"
                   className="h-10 shrink-0"
-                  aria-label="Auto-arrange"
+                  aria-label="Arrange & save"
+                  title="Arrange devices automatically once and save those positions, so you can fine-tune them by hand"
                   loading={savePositions.isPending}
                   onClick={async () => {
                     await savePositions.mutateAsync(autoLayout(net, ix, expanded, canManage)).catch((e) => toast.error(errorMessage(e)));
                     setTimeout(() => flow.current?.fitView(), 50);
                   }}
                 >
-                  <LayoutGrid className="size-4" /> <span className="hidden sm:inline">Auto-arrange</span>
+                  <LayoutGrid className="size-4" /> <span className="hidden sm:inline">Arrange &amp; save</span>
                 </Button>
               )}
               {ix.splittersInBox.size > 0 &&
@@ -443,6 +497,7 @@ export function NetworkBuilderPage() {
               onToggleBox={toggleBox}
               onAddSplitter={addSplitter}
               apiRef={flow}
+              layout={autoPositions}
             />
           ) : (
             <NetworkMap
