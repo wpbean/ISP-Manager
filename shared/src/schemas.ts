@@ -34,6 +34,22 @@ const dateStr = z
 
 const optDate = z.preprocess(emptyToNull, dateStr.nullable()).optional();
 
+/**
+ * Strip everything except digits (and one leading "+") from a phone number —
+ * spaces, dashes, brackets and invisible characters that come along when a number
+ * is copied from contacts / WhatsApp (e.g. U+202A/U+202C direction marks).
+ */
+export const cleanPhone = (v: string) => {
+  const t = v.trim();
+  const digits = t.replace(/\D/g, '');
+  return /^[^\d]*\+/.test(t) ? `+${digits}` : digits;
+};
+const phoneClean = (v: unknown) => (typeof v === 'string' ? cleanPhone(v) : v);
+const optPhone = z.preprocess(
+  (v) => emptyToNull(phoneClean(v)),
+  z.string().min(6, 'Invalid phone number').max(20).nullable(),
+).optional();
+
 // ---- Auth ---------------------------------------------------------------
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
@@ -72,13 +88,11 @@ export type UserUpdateInput = z.infer<typeof userUpdateSchema>;
 const customerBase = z.object({
   // Basic
   name: z.string().trim().min(2, 'Name is required').max(120),
-  phone: z
-    .string()
-    .trim()
-    .min(6, 'Phone is required')
-    .max(30)
-    .regex(/^[+\d][\d\s-]*$/, 'Invalid phone number'),
-  altPhone: optStr(30),
+  phone: z.preprocess(
+    phoneClean,
+    z.string().min(1, 'Phone is required').min(6, 'Invalid phone number').max(20),
+  ),
+  altPhone: optPhone,
   email: z.preprocess(emptyToNull, z.string().trim().email().nullable()).optional(),
   nid: optStr(40),
   address: z.string().trim().min(3, 'Address is required').max(500),

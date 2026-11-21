@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, type ChangeEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -11,6 +11,7 @@ import {
   FIBER_COLORS,
   NETWORK_FIELDS,
   SPLITTER_RATIOS,
+  cleanPhone,
   customerSchema,
   type Customer,
   type CustomerInput,
@@ -119,6 +120,17 @@ export function CustomerFormPage() {
     const locked = networkOnly && !isNetwork(k);
     return { ...register(k), id: k, readOnly: locked, className: locked ? 'cursor-not-allowed opacity-60' : undefined };
   };
+  // Phone inputs: drop spaces, dashes and hidden characters as the user types / pastes.
+  const regPhone = (k: 'phone' | 'altPhone') => {
+    const r = reg(k);
+    return {
+      ...r,
+      onChange: (e: ChangeEvent<HTMLInputElement>) => {
+        e.target.value = cleanPhone(e.target.value);
+        return r.onChange(e);
+      },
+    };
+  };
   const err = (k: keyof CustomerInput) => errors[k]?.message;
 
   const areaList = useMemo(() => areas ?? [], [areas]);
@@ -150,10 +162,10 @@ export function CustomerFormPage() {
             <Input {...reg('name')} invalid={!!err('name')} placeholder="e.g. Rahim Uddin" />
           </Field>
           <Field label="Phone" required error={err('phone')} htmlFor="phone">
-            <Input {...reg('phone')} numeric inputMode="tel" invalid={!!err('phone')} placeholder="01XXXXXXXXX" />
+            <Input {...regPhone('phone')} numeric inputMode="tel" invalid={!!err('phone')} placeholder="01XXXXXXXXX" />
           </Field>
           <Field label="Alternate phone" error={err('altPhone')} htmlFor="altPhone">
-            <Input {...reg('altPhone')} numeric inputMode="tel" />
+            <Input {...regPhone('altPhone')} numeric inputMode="tel" />
           </Field>
           <Field label="Email" error={err('email')} htmlFor="email">
             <Input {...reg('email')} type="email" placeholder="optional" />
