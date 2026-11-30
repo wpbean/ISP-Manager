@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { toast } from 'sonner';
-import { ChevronsDownUp, ChevronsUpDown, Crosshair, LayoutGrid, List, Map as MapIcon, Maximize, MousePointerClick, Move, PanelBottomOpen, Redo2, Undo2, Workflow, X } from 'lucide-react';
+import { ChevronsDownUp, ChevronsUpDown, Crosshair, LayoutGrid, List, Map as MapIcon, Maximize, MousePointerClick, Move, PanelBottomOpen, Redo2, Route, Undo2, Workflow, X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { FIBER_NODE_LABELS, FIBER_NODE_TYPES, type FiberLink, type FiberNode, type FiberNodeType } from '@isp/shared';
 import { useAuth } from '@/lib/auth';
@@ -57,7 +57,10 @@ export function NetworkBuilderPage() {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [draft, setDraft] = useState<LinkDraft | null>(null);
   const [placing, setPlacing] = useState<FiberNode | null>(null);
-  const [route, setRoute] = useState<{ link: FiberLink; points: LatLng[] } | null>(null);
+  /** Cable route being edited on the map: draft bend points plus earlier drafts for Undo. */
+  const [route, setRoute] = useState<{ link: FiberLink; points: LatLng[]; past: LatLng[][] } | null>(null);
+  const editRoute = useCallback((points: LatLng[]) => setRoute((r) => r && { ...r, points, past: [...r.past, r.points].slice(-100) }), []);
+  const undoRoute = useCallback(() => setRoute((r) => (r && r.past.length ? { ...r, points: r.past[r.past.length - 1]!, past: r.past.slice(0, -1) } : r)), []);
   /** New device waiting for a map tap (phones/tablets can't drag & drop from the toolbar). */
   const [adding, setAdding] = useState<FiberNodeType | null>(null);
   const [locating, setLocating] = useState(false);
@@ -184,14 +187,14 @@ export function NetworkBuilderPage() {
       e.preventDefault();
       // While drawing a route, Ctrl+Z removes the last bend point instead.
       if (routeRef.current) {
-        if (!redo) setRoute((r) => r && { ...r, points: r.points.slice(0, -1) });
+        if (!redo) undoRoute();
         return;
       }
       void historyStep(redo ? 'redo' : 'undo');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [canManage, historyStep]);
+  }, [canManage, historyStep, undoRoute]);
   const mod = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
 
   // ---- Creating devices ----------------------------------------------------
@@ -509,7 +512,7 @@ export function NetworkBuilderPage() {
               placing={placing}
               onPlace={place}
               route={route && { linkId: route.link.id, points: route.points }}
-              onRoutePoint={(p) => setRoute((r) => r && { ...r, points: [...r.points, p] })}
+              onRouteChange={editRoute}
               onMoveNode={moveNode}
               onCreateAt={(type, lat, lng) => {
                 setAdding(null);
@@ -558,14 +561,15 @@ export function NetworkBuilderPage() {
               ) : (
                 <>
                   <span className="w-full text-strong sm:w-auto">
-                    Tap to add bend points · <span className="num">{route!.points.length}</span> points ·{' '}
+                    <span className="num font-semibold">{route!.link.cableCode ?? 'Cable'}</span> · <span className="num">{route!.points.length}</span> bends ·{' '}
                     <span className="num text-accent">{fmtLength(routeLen)}</span>
+                    <span className="block text-xs text-muted">Tap the map to add a bend · drag ● to move, tap it to remove · drag ○ to bend a segment</span>
                   </span>
-                  <Button size="sm" variant="ghost" disabled={!route!.points.length} onClick={() => setRoute((r) => r && { ...r, points: r.points.slice(0, -1) })}>
+                  <Button size="sm" variant="ghost" disabled={!route!.past.length} onClick={undoRoute}>
                     <Undo2 className="size-4" /> Undo
                   </Button>
-                  <Button size="sm" variant="ghost" disabled={!route!.points.length} onClick={() => setRoute((r) => r && { ...r, points: [] })}>
-                    Clear
+                  <Button size="sm" variant="ghost" disabled={!route!.points.length} onClick={() => editRoute([])} title="Remove all bends (straight line)">
+                    Straight
                   </Button>
                   <Button size="sm" onClick={saveRoute} loading={updateLink.isPending}>
                     Save route
@@ -575,6 +579,19 @@ export function NetworkBuilderPage() {
               <button type="button" onClick={cancelModes} className="ml-auto rounded-md p-2 text-muted hover:text-strong sm:ml-0 sm:p-1" aria-label="Cancel (Esc)">
                 <X className="size-4" />
               </button>
+            </div>
+          )}
+          {/* Map: a selected cable can have its route corrected right here. */}
+          {view === 'map' && canManage && selLink && !placing && !route && !adding && (
+            <div className="absolute top-3 left-1/2 z-[1000] -translate-x-1/2">
+              <Button
+                size="sm"
+                onClick={() => setRoute({ link: selLink, points: selLink.path ?? [], past: [] })}
+                disabled={!nodePos(ix, ix.nodes.get(selLink.fromNodeId)) || !nodePos(ix, ix.nodes.get(selLink.toNodeId))}
+                title="Add bend points so the line follows the real cable path"
+              >
+                <Route className="size-4" /> {selLink.path?.length ? 'Edit cable route' : 'Draw cable route'}
+              </Button>
             </div>
           )}
           {/* Phones/tablets: bring the inspector back when it is hidden. */}
@@ -637,7 +654,7 @@ export function NetworkBuilderPage() {
                 setPlacing(null);
                 setAdding(null);
                 setSheet(false);
-                setRoute({ link: l, points: l.path ?? [] });
+                setRoute({ link: l, points: l.path ?? [], past: [] });
               }}
             />
           ) : selection?.kind === 'customer' ? (

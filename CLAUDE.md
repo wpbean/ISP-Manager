@@ -149,7 +149,9 @@ Errors are always `{ error: { message, code, details? } }` with proper HTTP stat
 
 `/network` page (nav label "Network Map"; old `/map` redirects here): **Schematic** (React Flow `@xyflow/react`: custom OLT / TJ box / splitter nodes with one source handle
 per port, customers as child leaf nodes; drag port → node opens `NewLinkModal`) and **Map** (Leaflet: draggable pins,
-cable polylines colored by core color, "Pick on map" and "Draw route" modes). Shared `Inspector.tsx` edits the selection.
+cable polylines colored by core color, "Pick on map" and "Draw route" modes — the route editor stores bends in `FiberLink.path`:
+tap map/line inserts a bend where it adds least length (`insertBend`), ● bends drag/tap-to-remove, ○ segment midpoints drag to add, Undo history;
+opened from the cable Inspector or the "Edit cable route" button shown on the map when a cable is selected). Shared `Inspector.tsx` edits the selection.
 Node geometry constants (`HEADER_H`, `ROW_H`) in `Schematic.tsx` keep customer leaves aligned with port rows.
 TJ boxes are wider (`BOX_W`) and draw a **splice tray** (`SpliceTray`) between the in/out columns: each join is a curve
 from the In core's color to the out core's color; splices are edited in the box Inspector ("Splices") or the cable Inspector.

@@ -239,6 +239,32 @@
   outline: 3px solid #fcd535;
   outline-offset: 2px;
 }
+.route-vertex,
+.route-mid {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: move;
+}
+.route-vertex::after {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: #fcd535;
+  border: 2px solid #181a20;
+}
+.route-mid::after {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  background: #181a20;
+  border: 2px solid #fcd535;
+  opacity: 0.85;
+}
 .fiber-map-picking .leaflet-container {
   cursor: crosshair;
 }
