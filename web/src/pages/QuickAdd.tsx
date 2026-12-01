@@ -8,7 +8,7 @@ import { useQuickAddCustomers } from '@/lib/queries';
 import { HeaderActions } from '@/components/layout/HeaderActions';
 import { Button, Card, CardHeader, IconButton, Input, PageHeader, Select } from '@/components/ui';
 
-const COLS = ['name', 'radiusId', 'phone', 'onuSerial'] as const;
+const COLS = ['name', 'radiusId', 'phone', 'onuSerial', 'ponId', 'onuId'] as const;
 type Col = (typeof COLS)[number];
 type Row = Record<Col, string> & { key: number; errors: Partial<Record<Col, string>>; error?: string };
 
@@ -17,10 +17,12 @@ const COL_META: Record<Col, { label: string; placeholder: string; required?: boo
   radiusId: { label: 'RADIUS ID', placeholder: 'e.g. 24545', numeric: true, inputMode: 'numeric' },
   phone: { label: 'Phone', placeholder: '01XXXXXXXXX', required: true, numeric: true, inputMode: 'tel' },
   onuSerial: { label: 'ONU serial', placeholder: 'e.g. ZTEGC1234567', numeric: true },
+  ponId: { label: 'PON ID', placeholder: 'e.g. 4', numeric: true, inputMode: 'numeric' },
+  onuId: { label: 'ONU ID', placeholder: 'e.g. 12', numeric: true, inputMode: 'numeric' },
 };
 
 let nextKey = 1;
-const emptyRow = (): Row => ({ key: nextKey++, name: '', radiusId: '', phone: '', onuSerial: '', errors: {} });
+const emptyRow = (): Row => ({ key: nextKey++, name: '', radiusId: '', phone: '', onuSerial: '', ponId: '', onuId: '', errors: {} });
 const isBlank = (r: Row) => COLS.every((c) => !r[c].trim());
 
 /** Client-side check (same zod schema as the server) + duplicates within the batch. */
@@ -28,7 +30,7 @@ function validate(rows: Row[]): Row[] {
   const seen: Partial<Record<Col, Map<string, number>>> = { radiusId: new Map(), onuSerial: new Map() };
   return rows.map((r) => {
     const errors: Row['errors'] = {};
-    const parsed = quickCustomerSchema.safeParse({ name: r.name, radiusId: r.radiusId, phone: r.phone, onuSerial: r.onuSerial });
+    const parsed = quickCustomerSchema.safeParse({ ...Object.fromEntries(COLS.map((c) => [c, r[c]])) });
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
         const f = issue.path[0] as Col;
@@ -121,6 +123,8 @@ export function QuickAddPage() {
           radiusId: r.radiusId,
           phone: cleanPhone(r.phone),
           onuSerial: r.onuSerial,
+          ponId: r.ponId,
+          onuId: r.onuId,
         })),
       });
       const failedByIndex = new Map(res.failed.map((f) => [f.index, f]));
@@ -164,7 +168,7 @@ export function QuickAddPage() {
       <Card>
         <CardHeader
           title="Customers"
-          subtitle="Enter moves to the next field. You can paste rows straight from Excel (Name, RADIUS ID, Phone, ONU serial)."
+          subtitle="Enter moves to the next field. You can paste rows straight from Excel (Name, RADIUS ID, Phone, ONU serial, PON ID, ONU ID)."
           icon={<ListPlus className="size-[18px]" />}
           className="border-b border-hairline"
           action={
@@ -180,7 +184,7 @@ export function QuickAddPage() {
         />
 
         {/* Column headers (desktop) */}
-        <div className="hidden grid-cols-[2rem_1.4fr_1fr_1fr_1.2fr_2.25rem] gap-3 border-b border-hairline px-6 py-2.5 text-xs font-medium text-muted md:grid">
+        <div className="hidden grid-cols-[2rem_1.4fr_0.9fr_1fr_1.2fr_0.6fr_0.6fr_2.25rem] gap-3 border-b border-hairline px-6 py-2.5 text-xs font-medium text-muted lg:grid">
           <span>#</span>
           {COLS.map((c) => (
             <span key={c}>
@@ -194,18 +198,18 @@ export function QuickAddPage() {
         <div className="divide-y divide-hairline">
           {rows.map((row, ri) => (
             <div key={row.key} className="px-6 py-3">
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-[2rem_1.4fr_1fr_1fr_1.2fr_2.25rem] md:items-start">
-                <div className="col-span-2 flex items-center justify-between md:col-span-1 md:h-10">
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-[2rem_1.4fr_0.9fr_1fr_1.2fr_0.6fr_0.6fr_2.25rem] lg:items-start">
+                <div className="col-span-2 flex items-center justify-between lg:col-span-1 lg:h-10">
                   <span className="num text-sm text-muted">{ri + 1}</span>
-                  <IconButton label="Remove row" onClick={() => removeRow(row.key)} className="md:hidden">
+                  <IconButton label="Remove row" onClick={() => removeRow(row.key)} className="lg:hidden">
                     <Trash2 className="size-4" />
                   </IconButton>
                 </div>
                 {COLS.map((c, ci) => {
                   const m = COL_META[c];
                   return (
-                    <div key={c} className={c === 'name' ? 'col-span-2 md:col-span-1' : undefined}>
-                      <label className="mb-1 block text-xs font-medium text-muted-strong md:hidden">
+                    <div key={c} className={c === 'name' || c === 'onuSerial' ? 'col-span-2 lg:col-span-1' : undefined}>
+                      <label className="mb-1 block text-xs font-medium text-muted-strong lg:hidden">
                         {m.label}
                         {m.required && <span className="ml-0.5 text-down">*</span>}
                       </label>
@@ -229,11 +233,11 @@ export function QuickAddPage() {
                     </div>
                   );
                 })}
-                <IconButton label="Remove row" onClick={() => removeRow(row.key)} className="hidden md:inline-flex">
+                <IconButton label="Remove row" onClick={() => removeRow(row.key)} className="hidden lg:inline-flex">
                   <Trash2 className="size-4" />
                 </IconButton>
               </div>
-              {row.error && <p className="mt-1.5 text-xs text-down md:pl-11">{row.error}</p>}
+              {row.error && <p className="mt-1.5 text-xs text-down lg:pl-11">{row.error}</p>}
             </div>
           ))}
         </div>

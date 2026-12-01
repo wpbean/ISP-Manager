@@ -91,7 +91,7 @@ Currency is BDT (৳); business timezone `Asia/Dhaka` decides "today" and month 
 | `GET /customers?q&status&expiry=expired\|expiring\|valid&area&page&pageSize&sort&order` → `{ data, meta }` | `customers:read` |
 | `GET /customers/map`, `GET /customers/areas`, `GET /customers/:id` | `customers:read` |
 | `POST /customers` | `customers:create` |
-| `POST /customers/quick` `{status, customers:[{name,phone,radiusId?,onuSerial?}]}` → `{created, failed:[{index,field,message}]}` (bulk quick add; address/packageSpeed saved as `""`, filled later) | `customers:create` |
+| `POST /customers/quick` `{status, customers:[{name,phone,radiusId?,onuSerial?,ponId?,onuId?}]}` → `{created, failed:[{index,field,message}]}` (bulk quick add; address/packageSpeed saved as `""`, filled later) | `customers:create` |
 | `PATCH /customers/:id` (partial) | `customers:update`, or `customers:update_network` for `NETWORK_FIELDS` only |
 | `PATCH /customers/:id/status`, `DELETE /customers/:id` | `customers:update` / `customers:delete` |
 | `GET /customers/export` (CSV, same filters) / `POST /customers/import` (multipart `file`) | `customers:export` / `customers:import` |

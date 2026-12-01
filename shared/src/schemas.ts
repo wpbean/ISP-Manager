@@ -157,6 +157,8 @@ export const quickCustomerSchema = z.object({
   phone: customerBase.shape.phone,
   radiusId: customerBase.shape.radiusId,
   onuSerial: customerBase.shape.onuSerial,
+  ponId: customerBase.shape.ponId,
+  onuId: customerBase.shape.onuId,
 });
 export type QuickCustomerInput = z.input<typeof quickCustomerSchema>;
 
