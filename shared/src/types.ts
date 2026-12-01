@@ -133,6 +133,12 @@ export interface ImportResult {
   failed: { row: number; message: string }[];
 }
 
+/** Result of POST /customers/quick — `index` is the row's position in the request. */
+export interface QuickAddResult {
+  created: { index: number; id: string; customerCode: string; name: string }[];
+  failed: { index: number; field?: string; message: string }[];
+}
+
 /** Active staff member who can be credited with collecting a payment. */
 export type Collector = Pick<User, 'id' | 'name' | 'role'>;
 

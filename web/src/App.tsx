@@ -11,6 +11,7 @@ const DashboardPage = lazy(() => import('@/pages/Dashboard').then((m) => ({ defa
 const CustomersPage = lazy(() => import('@/pages/Customers').then((m) => ({ default: m.CustomersPage })));
 const CustomerDetailPage = lazy(() => import('@/pages/CustomerDetail').then((m) => ({ default: m.CustomerDetailPage })));
 const CustomerFormPage = lazy(() => import('@/pages/CustomerForm').then((m) => ({ default: m.CustomerFormPage })));
+const QuickAddPage = lazy(() => import('@/pages/QuickAdd').then((m) => ({ default: m.QuickAddPage })));
 const PaymentsPage = lazy(() => import('@/pages/Payments').then((m) => ({ default: m.PaymentsPage })));
 const ReceiptPage = lazy(() => import('@/pages/Receipt').then((m) => ({ default: m.ReceiptPage })));
 const NetworkBuilderPage = lazy(() => import('@/pages/network/NetworkBuilder').then((m) => ({ default: m.NetworkBuilderPage })));
@@ -57,6 +58,7 @@ export function App() {
         <Route index element={<Gate perm="dashboard:read"><DashboardPage /></Gate>} />
         <Route path="customers" element={<Gate perm="customers:read"><CustomersPage /></Gate>} />
         <Route path="customers/new" element={<Gate perm="customers:create"><CustomerFormPage /></Gate>} />
+        <Route path="customers/quick" element={<Gate perm="customers:create"><QuickAddPage /></Gate>} />
         <Route path="customers/:id" element={<Gate perm="customers:read"><CustomerDetailPage /></Gate>} />
         <Route
           path="customers/:id/edit"

@@ -148,6 +148,25 @@ export type CustomerData = z.output<typeof customerSchema>;
 // NB: built from the default-free base so a PATCH never silently resets `status`.
 export const customerUpdateSchema = customerBase.partial();
 
+/**
+ * Quick add: create several customers at once with only the essentials.
+ * Everything else (address, package, fee, fiber…) is filled in later from the edit form.
+ */
+export const quickCustomerSchema = z.object({
+  name: customerBase.shape.name,
+  phone: customerBase.shape.phone,
+  radiusId: customerBase.shape.radiusId,
+  onuSerial: customerBase.shape.onuSerial,
+});
+export type QuickCustomerInput = z.input<typeof quickCustomerSchema>;
+
+export const quickCustomerBatchSchema = z.object({
+  status: z.enum(CUSTOMER_STATUSES).default('ACTIVE'),
+  /** Raw rows — each is validated on its own so one bad row doesn't block the rest. */
+  customers: z.array(z.unknown()).min(1, 'Add at least one customer').max(200, 'Maximum 200 customers at once'),
+});
+export type QuickCustomerBatchInput = z.input<typeof quickCustomerBatchSchema>;
+
 export const customerStatusSchema = z.object({ status: z.enum(CUSTOMER_STATUSES) });
 
 export const customerListQuerySchema = z.object({

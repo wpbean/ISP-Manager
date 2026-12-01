@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ChevronRight, Download, Plus, Search, Upload, Users } from 'lucide-react';
+import { ChevronRight, Download, ListPlus, Plus, Search, Upload, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { CUSTOMER_STATUSES, CUSTOMER_STATUS_LABELS, type CustomerListQuery, type CustomerStatus } from '@isp/shared';
 import { useAreas, useCustomers, useDashboard } from '@/lib/queries';
@@ -105,6 +105,11 @@ export function CustomersPage() {
               </Button>
             )}
             {can('customers:create') && (
+              <Button variant="secondary" onClick={() => navigate('/customers/quick')}>
+                <ListPlus className="size-4" /> Quick add
+              </Button>
+            )}
+            {can('customers:create') && (
               <Button onClick={() => navigate('/customers/new')}>
                 <Plus className="size-4" /> Add Customer
               </Button>
@@ -193,7 +198,7 @@ export function CustomersPage() {
                         </div>
                       </Td>
                       <Td>
-                        <p className="text-strong">{c.packageSpeed}</p>
+                        <p className="text-strong">{c.packageSpeed || <span className="text-muted">—</span>}</p>
                         <p className="text-xs text-muted">
                           <span className="num">{fmtMoney(c.monthlyFee)}</span>
                         </p>
@@ -225,7 +230,7 @@ export function CustomersPage() {
                       </div>
                       <p className="num mt-0.5 text-xs text-muted">{c.customerCode} · {c.phone}</p>
                       <div className="mt-2 flex items-end justify-between gap-2 text-xs">
-                        <span className="text-muted-strong">{c.packageSpeed} · <span className="num">{fmtMoney(c.monthlyFee)}</span></span>
+                        <span className="text-muted-strong">{c.packageSpeed || '—'} · <span className="num">{fmtMoney(c.monthlyFee)}</span></span>
                         <ExpiryText date={c.expireDate} />
                       </div>
                     </div>

@@ -207,7 +207,7 @@ export function CustomerDetailPage() {
       {/* Key figures */}
       <Card className="grid grid-cols-2 divide-hairline md:grid-cols-4 md:divide-x">
         {[
-          { label: 'Monthly fee', value: <span className="text-accent">{fmtMoney(c.monthlyFee)}</span>, sub: c.packageSpeed },
+          { label: 'Monthly fee', value: <span className="text-accent">{fmtMoney(c.monthlyFee)}</span>, sub: c.packageSpeed || undefined },
           {
             label: 'Expires',
             value: fmtDate(c.expireDate),

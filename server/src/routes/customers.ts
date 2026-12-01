@@ -10,7 +10,10 @@ import {
   customerUpdateSchema,
   CUSTOMER_STATUSES,
   NETWORK_FIELDS,
+  quickCustomerBatchSchema,
+  quickCustomerSchema,
   type ImportResult,
+  type QuickAddResult,
 } from '@isp/shared';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
@@ -117,7 +120,7 @@ customersRouter.post('/import', requirePermission('customers:import'), upload.si
         await prisma.customer.update({ where: { id: existing.id }, data: toCustomerData(parsed.data) });
         result.updated++;
       } else {
-        await createCustomer(parsed.data, req.user!.id);
+        await createCustomer(toCustomerData(parsed.data), req.user!.id);
         result.created++;
       }
     } catch (e) {
@@ -129,11 +132,11 @@ customersRouter.post('/import', requirePermission('customers:import'), upload.si
 });
 
 // ---- Create -------------------------------------------------------------
-async function createCustomer(data: z.output<typeof customerSchema>, userId: string) {
+async function createCustomer(data: object, userId: string) {
   return prisma.$transaction(async (tx) => {
     const created = await tx.customer.create({
       data: {
-        ...(toCustomerData(data) as object),
+        ...data,
         customerCode: `tmp-${crypto.randomUUID()}`,
         createdById: userId,
       } as never,
@@ -147,8 +150,51 @@ async function createCustomer(data: z.output<typeof customerSchema>, userId: str
 
 customersRouter.post('/', requirePermission('customers:create'), async (req, res) => {
   const data = customerSchema.parse(req.body);
-  const customer = await createCustomer(data, req.user!.id);
+  const customer = await createCustomer(toCustomerData(data), req.user!.id);
   res.status(201).json({ data: serializeCustomer(customer) });
+});
+
+// ---- Quick add (several customers, essentials only) ------------------------
+// Each row is validated and created on its own; failures are reported per row
+// so the client can keep just the bad rows for fixing.
+const UNIQUE_LABELS: Record<string, string> = {
+  radiusId: 'RADIUS ID',
+  onuSerial: 'ONU serial',
+  pppoeUsername: 'PPPoE username',
+};
+
+customersRouter.post('/quick', requirePermission('customers:create'), async (req, res) => {
+  const { status, customers } = quickCustomerBatchSchema.parse(req.body);
+  const result: QuickAddResult = { created: [], failed: [] };
+  for (const [index, raw] of customers.entries()) {
+    const parsed = quickCustomerSchema.safeParse(raw);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      result.failed.push({ index, field: issue?.path[0]?.toString(), message: issue?.message ?? 'Invalid' });
+      continue;
+    }
+    try {
+      const c = await createCustomer(
+        // Required DB columns not collected here start empty — filled in later via edit.
+        { ...toCustomerData(parsed.data), status, address: '', packageSpeed: '' },
+        req.user!.id,
+      );
+      result.created.push({ index, id: c.id, customerCode: c.customerCode, name: c.name });
+    } catch (e) {
+      if ((e as { code?: string }).code === 'P2002') {
+        const target = (e as { meta?: { target?: string[] | string } }).meta?.target;
+        const field = (Array.isArray(target) ? target : [String(target ?? '')]).find((t) => t in UNIQUE_LABELS);
+        result.failed.push({
+          index,
+          field,
+          message: field ? `${UNIQUE_LABELS[field]} already exists` : 'Duplicate RADIUS ID or ONU serial',
+        });
+      } else {
+        result.failed.push({ index, message: (e as Error).message });
+      }
+    }
+  }
+  res.status(result.created.length ? 201 : 200).json(result);
 });
 
 // ---- Read ---------------------------------------------------------------

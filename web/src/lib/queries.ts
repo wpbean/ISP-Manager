@@ -19,6 +19,8 @@ import type {
   Payment,
   PaymentCreateInput,
   PaymentListQuery,
+  QuickAddResult,
+  QuickCustomerBatchInput,
   User,
   UserCreateInput,
   UserUpdateInput,
@@ -82,6 +84,17 @@ export function useSaveCustomer(id?: string) {
         ? (await api.patch<{ data: Customer }>(`/customers/${id}`, body)).data.data
         : (await api.post<{ data: Customer }>('/customers', body)).data.data,
     onSuccess: invalidate,
+  });
+}
+
+export function useQuickAddCustomers() {
+  const invalidate = useInvalidateCustomers();
+  return useMutation({
+    mutationFn: async (body: QuickCustomerBatchInput) =>
+      (await api.post<QuickAddResult>('/customers/quick', body)).data,
+    onSuccess: (r) => {
+      if (r.created.length) invalidate();
+    },
   });
 }
 
