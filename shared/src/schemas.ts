@@ -156,6 +156,7 @@ export const quickCustomerSchema = z.object({
   name: customerBase.shape.name,
   phone: customerBase.shape.phone,
   radiusId: customerBase.shape.radiusId,
+  pppoeUsername: customerBase.shape.pppoeUsername,
   onuSerial: customerBase.shape.onuSerial,
   ponId: customerBase.shape.ponId,
   onuId: customerBase.shape.onuId,

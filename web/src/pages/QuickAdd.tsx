@@ -8,13 +8,14 @@ import { useQuickAddCustomers } from '@/lib/queries';
 import { HeaderActions } from '@/components/layout/HeaderActions';
 import { Button, Card, CardHeader, IconButton, Input, PageHeader, Select } from '@/components/ui';
 
-const COLS = ['name', 'radiusId', 'phone', 'onuSerial', 'ponId', 'onuId'] as const;
+const COLS = ['name', 'radiusId', 'pppoeUsername', 'phone', 'onuSerial', 'ponId', 'onuId'] as const;
 type Col = (typeof COLS)[number];
 type Row = Record<Col, string> & { key: number; errors: Partial<Record<Col, string>>; error?: string };
 
 const COL_META: Record<Col, { label: string; placeholder: string; required?: boolean; numeric?: boolean; inputMode?: 'numeric' | 'tel' }> = {
   name: { label: 'Name', placeholder: 'Customer name', required: true },
   radiusId: { label: 'RADIUS ID', placeholder: 'e.g. 24545', numeric: true, inputMode: 'numeric' },
+  pppoeUsername: { label: 'PPPoE ID', placeholder: 'e.g. user123', numeric: true },
   phone: { label: 'Phone', placeholder: '01XXXXXXXXX', required: true, numeric: true, inputMode: 'tel' },
   onuSerial: { label: 'ONU serial', placeholder: 'e.g. ZTEGC1234567', numeric: true },
   ponId: { label: 'PON ID', placeholder: 'e.g. 4', numeric: true, inputMode: 'numeric' },
@@ -22,12 +23,12 @@ const COL_META: Record<Col, { label: string; placeholder: string; required?: boo
 };
 
 let nextKey = 1;
-const emptyRow = (): Row => ({ key: nextKey++, name: '', radiusId: '', phone: '', onuSerial: '', ponId: '', onuId: '', errors: {} });
+const emptyRow = (): Row => ({ key: nextKey++, name: '', radiusId: '', pppoeUsername: '', phone: '', onuSerial: '', ponId: '', onuId: '', errors: {} });
 const isBlank = (r: Row) => COLS.every((c) => !r[c].trim());
 
 /** Client-side check (same zod schema as the server) + duplicates within the batch. */
 function validate(rows: Row[]): Row[] {
-  const seen: Partial<Record<Col, Map<string, number>>> = { radiusId: new Map(), onuSerial: new Map() };
+  const seen: Partial<Record<Col, Map<string, number>>> = { radiusId: new Map(), pppoeUsername: new Map(), onuSerial: new Map() };
   return rows.map((r) => {
     const errors: Row['errors'] = {};
     const parsed = quickCustomerSchema.safeParse({ ...Object.fromEntries(COLS.map((c) => [c, r[c]])) });
@@ -37,8 +38,8 @@ function validate(rows: Row[]): Row[] {
         errors[f] ??= issue.message;
       }
     }
-    for (const c of ['radiusId', 'onuSerial'] as const) {
-      const v = r[c].trim().toUpperCase();
+    for (const c of ['radiusId', 'pppoeUsername', 'onuSerial'] as const) {
+      const v = c === 'pppoeUsername' ? r[c].trim() : r[c].trim().toUpperCase();
       if (!v) continue;
       if (seen[c]!.has(v)) errors[c] ??= `Same as row ${seen[c]!.get(v)! + 1}`;
       else seen[c]!.set(v, rows.indexOf(r));
@@ -121,6 +122,7 @@ export function QuickAddPage() {
         customers: checked.map((r) => ({
           name: r.name,
           radiusId: r.radiusId,
+          pppoeUsername: r.pppoeUsername,
           phone: cleanPhone(r.phone),
           onuSerial: r.onuSerial,
           ponId: r.ponId,
@@ -168,7 +170,7 @@ export function QuickAddPage() {
       <Card>
         <CardHeader
           title="Customers"
-          subtitle="Enter moves to the next field. You can paste rows straight from Excel (Name, RADIUS ID, Phone, ONU serial, PON ID, ONU ID)."
+          subtitle="Enter moves to the next field. You can paste rows straight from Excel (Name, RADIUS ID, PPPoE ID, Phone, ONU serial, PON ID, ONU ID)."
           icon={<ListPlus className="size-[18px]" />}
           className="border-b border-hairline"
           action={
@@ -184,7 +186,7 @@ export function QuickAddPage() {
         />
 
         {/* Column headers (desktop) */}
-        <div className="hidden grid-cols-[2rem_1.4fr_0.9fr_1fr_1.2fr_0.6fr_0.6fr_2.25rem] gap-3 border-b border-hairline px-6 py-2.5 text-xs font-medium text-muted lg:grid">
+        <div className="hidden grid-cols-[2rem_1.3fr_0.8fr_1fr_1fr_1.1fr_0.55fr_0.55fr_2.25rem] gap-3 border-b border-hairline px-6 py-2.5 text-xs font-medium text-muted lg:grid">
           <span>#</span>
           {COLS.map((c) => (
             <span key={c}>
@@ -198,7 +200,7 @@ export function QuickAddPage() {
         <div className="divide-y divide-hairline">
           {rows.map((row, ri) => (
             <div key={row.key} className="px-6 py-3">
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-[2rem_1.4fr_0.9fr_1fr_1.2fr_0.6fr_0.6fr_2.25rem] lg:items-start">
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-[2rem_1.3fr_0.8fr_1fr_1fr_1.1fr_0.55fr_0.55fr_2.25rem] lg:items-start">
                 <div className="col-span-2 flex items-center justify-between lg:col-span-1 lg:h-10">
                   <span className="num text-sm text-muted">{ri + 1}</span>
                   <IconButton label="Remove row" onClick={() => removeRow(row.key)} className="lg:hidden">
@@ -208,7 +210,7 @@ export function QuickAddPage() {
                 {COLS.map((c, ci) => {
                   const m = COL_META[c];
                   return (
-                    <div key={c} className={c === 'name' || c === 'onuSerial' ? 'col-span-2 lg:col-span-1' : undefined}>
+                    <div key={c} className={c === 'name' ? 'col-span-2 lg:col-span-1' : undefined}>
                       <label className="mb-1 block text-xs font-medium text-muted-strong lg:hidden">
                         {m.label}
                         {m.required && <span className="ml-0.5 text-down">*</span>}

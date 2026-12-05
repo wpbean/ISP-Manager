@@ -187,7 +187,7 @@ customersRouter.post('/quick', requirePermission('customers:create'), async (req
         result.failed.push({
           index,
           field,
-          message: field ? `${UNIQUE_LABELS[field]} already exists` : 'Duplicate RADIUS ID or ONU serial',
+          message: field ? `${UNIQUE_LABELS[field]} already exists` : 'Duplicate RADIUS ID, PPPoE ID or ONU serial',
         });
       } else {
         result.failed.push({ index, message: (e as Error).message });
