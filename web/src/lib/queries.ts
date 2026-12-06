@@ -67,6 +67,13 @@ export const useAreas = () =>
     staleTime: 5 * 60_000,
   });
 
+export const usePonIds = () =>
+  useQuery({
+    queryKey: ['customers', 'pon-ids'],
+    queryFn: async () => (await api.get<{ data: number[] }>('/customers/pon-ids')).data.data,
+    staleTime: 5 * 60_000,
+  });
+
 function useInvalidateCustomers() {
   const qc = useQueryClient();
   return () => {

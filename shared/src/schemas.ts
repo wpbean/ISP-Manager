@@ -178,6 +178,7 @@ export const customerListQuerySchema = z.object({
   /** expired = expireDate < today; expiring = within EXPIRING_SOON_DAYS */
   expiry: z.enum(['expired', 'expiring', 'valid']).optional(),
   area: z.string().trim().optional(),
+  ponId: z.coerce.number().int().min(0).max(1024).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(200).default(20),
   sort: z

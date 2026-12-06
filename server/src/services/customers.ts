@@ -42,6 +42,7 @@ export function buildCustomerWhere(q: Partial<CustomerListQuery>): Prisma.Custom
     });
   }
   if (q.status) and.push({ status: q.status });
+  if (q.ponId !== undefined) and.push({ ponId: q.ponId });
   if (q.area) and.push({ area: { equals: q.area, mode: 'insensitive' } });
 
   const today = todayDate();

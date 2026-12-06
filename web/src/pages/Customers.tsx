@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronRight, Download, ListPlus, Plus, Search, Upload, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { CUSTOMER_STATUSES, CUSTOMER_STATUS_LABELS, type CustomerListQuery, type CustomerStatus } from '@isp/shared';
-import { useAreas, useCustomers, useDashboard } from '@/lib/queries';
+import { useAreas, useCustomers, usePonIds, useDashboard } from '@/lib/queries';
 import { useAuth } from '@/lib/auth';
 import { downloadFile, errorMessage } from '@/lib/api';
 import { fmtMoney } from '@/lib/format';
@@ -40,6 +40,7 @@ export function CustomersPage() {
   const status = (params.get('status') as TabValue | null) ?? 'ALL';
   const expiry = (params.get('expiry') ?? '') as CustomerListQuery['expiry'] | '';
   const area = params.get('area') ?? '';
+  const ponId = params.get('ponId') ?? '';
   const page = Number(params.get('page') ?? 1);
   const sort = (params.get('sort') ?? 'createdAt') as CustomerListQuery['sort'];
 
@@ -58,6 +59,7 @@ export function CustomersPage() {
     status: status === 'ALL' ? undefined : status,
     expiry: expiry || undefined,
     area: area || undefined,
+    ponId: ponId === '' ? undefined : Number(ponId),
     page,
     pageSize: 20,
     sort,
@@ -66,6 +68,7 @@ export function CustomersPage() {
   const { data, isLoading, isFetching } = useCustomers(query);
   const { data: stats } = useDashboard();
   const { data: areas } = useAreas();
+  const { data: ponIds } = usePonIds();
 
   const exportCsv = async () => {
     setExporting(true);
@@ -146,7 +149,11 @@ export function CustomersPage() {
               <option value="">All areas</option>
               {areas?.map((a) => <option key={a} value={a}>{a}</option>)}
             </Select>
-            <div className="col-span-2 md:col-span-1">
+            <Select value={ponId} onChange={(e) => update({ ponId: e.target.value })} className="num md:w-36" aria-label="PON ID filter">
+              <option value="">All PONs</option>
+              {ponIds?.map((p) => <option key={p} value={p}>PON {p}</option>)}
+            </Select>
+            <div>
             <Select value={sort} onChange={(e) => update({ sort: e.target.value })} className="md:w-44" aria-label="Sort">
               <option value="createdAt">Newest first</option>
               <option value="name">Name A–Z</option>
@@ -166,7 +173,7 @@ export function CustomersPage() {
           <EmptyState
             icon={<Users className="size-6" />}
             title="No customers found"
-            message={q || status !== 'ALL' || expiry || area ? 'Try changing your search or filters.' : 'Add your first customer to get started.'}
+            message={q || status !== 'ALL' || expiry || area || ponId ? 'Try changing your search or filters.' : 'Add your first customer to get started.'}
             action={can('customers:create') && !q ? <Button onClick={() => navigate('/customers/new')}><Plus className="size-4" /> Add Customer</Button> : undefined}
           />
         ) : (

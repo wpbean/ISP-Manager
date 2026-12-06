@@ -76,6 +76,17 @@ customersRouter.get('/areas', requirePermission('customers:read'), async (_req, 
   res.json({ data: rows.map((r) => r.area) });
 });
 
+// ---- Distinct PON IDs (for the list filter) -------------------------------
+customersRouter.get('/pon-ids', requirePermission('customers:read'), async (_req, res) => {
+  const rows = await prisma.customer.findMany({
+    where: { ponId: { not: null } },
+    distinct: ['ponId'],
+    select: { ponId: true },
+    orderBy: { ponId: 'asc' },
+  });
+  res.json({ data: rows.map((r) => r.ponId) });
+});
+
 // ---- CSV export ---------------------------------------------------------
 customersRouter.get('/export', requirePermission('customers:export'), async (req, res) => {
   const q = customerListQuerySchema.partial().parse(req.query);
