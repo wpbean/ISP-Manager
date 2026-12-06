@@ -1,6 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  BulkUpdateResult,
   Customer,
+  CustomerBulkUpdateInput,
   Collector,
   CustomerInput,
   CustomerListQuery,
@@ -102,6 +104,15 @@ export function useQuickAddCustomers() {
     onSuccess: (r) => {
       if (r.created.length) invalidate();
     },
+  });
+}
+
+export function useBulkUpdateCustomers() {
+  const invalidate = useInvalidateCustomers();
+  return useMutation({
+    mutationFn: async (body: CustomerBulkUpdateInput) =>
+      (await api.patch<BulkUpdateResult>('/customers/bulk', body)).data,
+    onSuccess: invalidate,
   });
 }
 

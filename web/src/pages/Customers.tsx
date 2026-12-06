@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ChevronRight, Download, ListPlus, Plus, Search, Upload, Users } from 'lucide-react';
+import { ChevronRight, Download, ListPlus, PencilLine, Plus, Search, Upload, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { clsx } from 'clsx';
 import { CUSTOMER_STATUSES, CUSTOMER_STATUS_LABELS, type CustomerListQuery, type CustomerStatus } from '@isp/shared';
 import { useAreas, useCustomers, usePonIds, useDashboard } from '@/lib/queries';
 import { useAuth } from '@/lib/auth';
@@ -9,6 +10,7 @@ import { downloadFile, errorMessage } from '@/lib/api';
 import { fmtMoney } from '@/lib/format';
 import { useDebounce } from '@/hooks/useDebounce';
 import { ImportModal } from '@/components/ImportModal';
+import { BulkEditModal } from '@/components/BulkEditModal';
 import {
   Avatar,
   Button,
@@ -35,6 +37,10 @@ export function CustomersPage() {
   const [search, setSearch] = useState(params.get('q') ?? '');
   const [importOpen, setImportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  // Bulk edit: selection is kept across pages / filter changes until cleared or applied.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const canBulk = can('customers:update') || can('customers:update_network');
   const q = useDebounce(search.trim(), 300);
 
   const status = (params.get('status') as TabValue | null) ?? 'ALL';
@@ -80,6 +86,26 @@ export function CustomersPage() {
       setExporting(false);
     }
   };
+
+  const pageIds = data?.data.map((c) => c.id) ?? [];
+  const pageSelected = pageIds.filter((id) => selected.has(id)).length;
+  const allOnPage = pageIds.length > 0 && pageSelected === pageIds.length;
+  const toggleOne = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const togglePage = () =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const id of pageIds) {
+        if (allOnPage) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
 
   const tabs: { value: TabValue; label: string; count?: number }[] = [
     { value: 'ALL', label: 'All', count: stats?.customers.total },
@@ -165,6 +191,20 @@ export function CustomersPage() {
           </div>
         </div>
 
+        {canBulk && selected.size > 0 && (
+          <div className="flex flex-wrap items-center gap-3 border-t border-hairline bg-surface-2/60 px-6 py-2.5">
+            <span className="text-sm text-strong">
+              <span className="num font-semibold">{selected.size}</span> selected
+            </span>
+            <Button size="sm" onClick={() => setBulkOpen(true)}>
+              <PencilLine className="size-4" /> Bulk edit
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+              <X className="size-4" /> Clear selection
+            </Button>
+          </div>
+        )}
+
         {isLoading ? (
           <div className="space-y-2 px-6 pb-6">
             {Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-14" />)}
@@ -183,6 +223,20 @@ export function CustomersPage() {
               <table className="w-full text-sm">
                 <thead className="border-y border-hairline">
                   <tr>
+                    {canBulk && (
+                      <Th className="w-10 !pr-0">
+                        <input
+                          type="checkbox"
+                          aria-label="Select all on this page"
+                          className="size-4 cursor-pointer align-middle accent-[#FCD535]"
+                          checked={allOnPage}
+                          ref={(el) => {
+                            if (el) el.indeterminate = pageSelected > 0 && !allOnPage;
+                          }}
+                          onChange={togglePage}
+                        />
+                      </Th>
+                    )}
                     <Th>Customer</Th>
                     <Th>Package</Th>
                     <Th>RADIUS / ONU</Th>
@@ -194,7 +248,25 @@ export function CustomersPage() {
                 </thead>
                 <tbody>
                   {data.data.map((c) => (
-                    <tr key={c.id} onClick={() => navigate(`/customers/${c.id}`)} className="cursor-pointer border-b border-hairline last:border-0 hover:bg-surface-2/50">
+                    <tr
+                      key={c.id}
+                      onClick={() => navigate(`/customers/${c.id}`)}
+                      className={clsx(
+                        'cursor-pointer border-b border-hairline last:border-0 hover:bg-surface-2/50',
+                        selected.has(c.id) && 'bg-surface-2/40',
+                      )}
+                    >
+                      {canBulk && (
+                        <Td className="w-10 !pr-0" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${c.name}`}
+                            className="size-4 cursor-pointer align-middle accent-[#FCD535]"
+                            checked={selected.has(c.id)}
+                            onChange={() => toggleOne(c.id)}
+                          />
+                        </Td>
+                      )}
                       <Td>
                         <div className="flex items-center gap-3">
                           <Avatar name={c.name} />
@@ -227,8 +299,19 @@ export function CustomersPage() {
             {/* Mobile cards */}
             <ul className="border-t border-hairline lg:hidden">
               {data.data.map((c) => (
-                <li key={c.id} className="border-b border-hairline last:border-0">
-                  <Link to={`/customers/${c.id}`} className="flex items-start gap-3 px-6 py-4">
+                <li key={c.id} className="flex items-start border-b border-hairline last:border-0">
+                  {canBulk && (
+                    <label className="flex cursor-pointer self-stretch py-4 pr-1 pl-6">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${c.name}`}
+                        className="mt-3 size-4 accent-[#FCD535]"
+                        checked={selected.has(c.id)}
+                        onChange={() => toggleOne(c.id)}
+                      />
+                    </label>
+                  )}
+                  <Link to={`/customers/${c.id}`} className={clsx('flex min-w-0 flex-1 items-start gap-3 py-4 pr-6', canBulk ? 'pl-3' : 'pl-6')}>
                     <Avatar name={c.name} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
@@ -258,6 +341,15 @@ export function CustomersPage() {
       </Card>
 
       <ImportModal open={importOpen} onClose={() => setImportOpen(false)} />
+      <BulkEditModal
+        open={bulkOpen}
+        onClose={() => setBulkOpen(false)}
+        ids={[...selected]}
+        onDone={() => {
+          setBulkOpen(false);
+          setSelected(new Set());
+        }}
+      />
     </div>
   );
 }

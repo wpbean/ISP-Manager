@@ -4,6 +4,7 @@ import { parse } from 'csv-parse/sync';
 import { stringify } from 'csv-stringify/sync';
 import {
   can,
+  customerBulkUpdateSchema,
   customerListQuerySchema,
   customerSchema,
   customerStatusSchema,
@@ -12,9 +13,11 @@ import {
   NETWORK_FIELDS,
   quickCustomerBatchSchema,
   quickCustomerSchema,
+  type BulkUpdateResult,
   type ImportResult,
   type QuickAddResult,
 } from '@isp/shared';
+import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { badRequest, forbidden, notFound } from '../lib/http';
@@ -225,6 +228,28 @@ customersRouter.get('/:id/payments', requirePermission('payments:read'), async (
 });
 
 // ---- Update -------------------------------------------------------------
+// Registered before PATCH /:id so "bulk" is not taken for an id.
+customersRouter.patch(
+  '/bulk',
+  requirePermission('customers:update', 'customers:update_network'),
+  async (req, res) => {
+    const { ids, data } = customerBulkUpdateSchema.parse(req.body);
+    const keys = Object.keys(data).filter((k) => data[k as keyof typeof data] !== undefined);
+    if (!can(req.user!.role, 'customers:update')) {
+      const disallowed = keys.filter((k) => !(NETWORK_FIELDS as readonly string[]).includes(k));
+      if (disallowed.length) throw forbidden(`You can only edit network fields (not: ${disallowed.join(', ')})`);
+    }
+    // Billing (next bill due) and expiry are one date in the UI — keep them in sync, as the edit form does.
+    const values = data.expireDate !== undefined ? { ...data, billingDate: data.expireDate } : data;
+    const { count } = await prisma.customer.updateMany({
+      where: { id: { in: [...new Set(ids)] } },
+      data: toCustomerData(values) as Prisma.CustomerUncheckedUpdateManyInput,
+    });
+    const result: BulkUpdateResult = { updated: count };
+    res.json(result);
+  },
+);
+
 customersRouter.patch(
   '/:id',
   requirePermission('customers:update', 'customers:update_network'),

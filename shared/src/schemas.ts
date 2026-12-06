@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  BULK_EDIT_FIELDS,
   CUSTOMER_STATUSES,
   FIBER_NODE_TYPES,
   PAYMENT_METHODS,
@@ -169,6 +170,16 @@ export const quickCustomerBatchSchema = z.object({
   customers: z.array(z.unknown()).min(1, 'Add at least one customer').max(200, 'Maximum 200 customers at once'),
 });
 export type QuickCustomerBatchInput = z.input<typeof quickCustomerBatchSchema>;
+
+/** Bulk edit: apply the same values to many customers. Only keys present in `data` change. */
+export const customerBulkUpdateSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1, 'Select at least one customer').max(1000, 'Maximum 1000 customers at once'),
+  data: customerBase
+    .pick(Object.fromEntries(BULK_EDIT_FIELDS.map((f) => [f, true])) as { [K in (typeof BULK_EDIT_FIELDS)[number]]: true })
+    .partial()
+    .refine((d) => Object.values(d).some((v) => v !== undefined), { message: 'Choose at least one field to change' }),
+});
+export type CustomerBulkUpdateInput = z.input<typeof customerBulkUpdateSchema>;
 
 export const customerStatusSchema = z.object({ status: z.enum(CUSTOMER_STATUSES) });
 

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { clsx } from 'clsx';
 import { ChevronLeft, ChevronRight, Inbox, Loader2 } from 'lucide-react';
 
@@ -145,6 +145,16 @@ export const Th = ({ children, className, align }: { children?: ReactNode; class
     {children}
   </th>
 );
-export const Td = ({ children, className, align }: { children?: ReactNode; className?: string; align?: 'right' | 'left' }) => (
-  <td className={clsx('px-4 py-3 align-middle first:pl-6 last:pr-6', align === 'right' && 'text-right', className)}>{children}</td>
+export const Td = ({
+  children,
+  className,
+  align,
+  onClick,
+}: {
+  children?: ReactNode;
+  className?: string;
+  align?: 'right' | 'left';
+  onClick?: (e: MouseEvent<HTMLTableCellElement>) => void;
+}) => (
+  <td onClick={onClick} className={clsx('px-4 py-3 align-middle first:pl-6 last:pr-6', align === 'right' && 'text-right', className)}>{children}</td>
 );

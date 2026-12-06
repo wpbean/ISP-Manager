@@ -139,6 +139,11 @@ export interface QuickAddResult {
   failed: { index: number; field?: string; message: string }[];
 }
 
+/** Result of PATCH /customers/bulk. */
+export interface BulkUpdateResult {
+  updated: number;
+}
+
 /** Active staff member who can be credited with collecting a payment. */
 export type Collector = Pick<User, 'id' | 'name' | 'role'>;
 

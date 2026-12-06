@@ -92,6 +92,7 @@ Currency is BDT (৳); business timezone `Asia/Dhaka` decides "today" and month 
 | `GET /customers/map`, `GET /customers/areas`, `GET /customers/:id` | `customers:read` |
 | `POST /customers` | `customers:create` |
 | `POST /customers/quick` `{status, customers:[{name,phone,radiusId?,pppoeUsername?,onuSerial?,ponId?,onuId?}]}` → `{created, failed:[{index,field,message}]}` (bulk quick add; address/packageSpeed saved as `""`, filled later) | `customers:create` |
+| `PATCH /customers/bulk` `{ids, data}` → `{updated}` — same values for many customers; `data` limited to `BULK_EDIT_FIELDS` (shared constants; `expireDate` also sets `billingDate`). Web: checkboxes on the Customers list → `BulkEditModal` | `customers:update`, or `customers:update_network` for `NETWORK_FIELDS` only |
 | `PATCH /customers/:id` (partial) | `customers:update`, or `customers:update_network` for `NETWORK_FIELDS` only |
 | `PATCH /customers/:id/status`, `DELETE /customers/:id` | `customers:update` / `customers:delete` |
 | `GET /customers/export` (CSV, same filters) / `POST /customers/import` (multipart `file`) | `customers:export` / `customers:import` |

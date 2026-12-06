@@ -81,6 +81,30 @@ export const NETWORK_FIELDS = [
   'longitude',
 ] as const;
 
+/**
+ * Fields that are typically shared by several customers and can be set for many at once
+ * (PATCH /customers/bulk). Per-customer identifiers (name, phone, RADIUS ID, ONU serial…) are excluded.
+ */
+export const BULK_EDIT_FIELDS = [
+  'area',
+  'address',
+  'status',
+  'packageSpeed',
+  'monthlyFee',
+  'connectionDate',
+  'expireDate',
+  'onuModel',
+  'ponId',
+  'oltName',
+  'ponPort',
+  'splitterName',
+  'splitterRatio',
+  'boxName',
+  'cableId',
+  'tubeColor',
+] as const;
+export type BulkEditField = (typeof BULK_EDIT_FIELDS)[number];
+
 export const FIBER_COLORS = [
   'Blue',
   'Orange',
