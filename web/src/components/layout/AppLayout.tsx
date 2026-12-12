@@ -154,14 +154,14 @@ export function AppLayout() {
                 <Button size="sm" className="sm:hidden" onClick={() => navigate('/expenses')}>
                   <Wallet className="size-4" /> Expenses
                 </Button>
-                <Button size="sm" variant="secondary" className="hidden sm:inline-flex" onClick={() => navigate('/expenses')}>
+                <Button size="sm" variant="secondary" className="max-sm:hidden" onClick={() => navigate('/expenses')}>
                   <Wallet className="size-4" /> Expenses
                 </Button>
               </>
             )}
             <div ref={setSlotEl} className="flex items-center gap-2 empty:hidden max-sm:hidden" />
             {slotClaims === 0 && can('customers:create') && (
-              <Button size="sm" className="hidden sm:inline-flex" onClick={() => navigate('/customers/new')}>
+              <Button size="sm" className="max-sm:hidden" onClick={() => navigate('/customers/new')}>
                 <Plus className="size-4" /> New Customer
               </Button>
             )}
