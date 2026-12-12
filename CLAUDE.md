@@ -68,7 +68,7 @@ Demo logins (after seed): `admin@isp.local / admin12345`; `manager@`, `tech@`, `
 - "Expired" is **derived** (`expireDate < today`), not a status value.
 - **Business ledger** (nav "Expenses", `/expenses`, `web/src/pages/ledger`): **Partner** (name, `sharePercent` = weight,
   all 0 → equal split; optional `userId` staff link pre-selects them), **LedgerCategory** (`IN | OUT`; `isCustomerBill`
-  income categories require `customerId`; default categories are inserted by the migration), **LedgerEntry** (direction is
+  income categories take an optional `customerId`; default categories are inserted by the migration), **LedgerEntry** (direction is
   always the category's; amount, `occurredAt` timestamp, method, partner who received/paid, optional customer, note,
   `paymentId` when created from Record payment → "Add to business ledger" (`ledgerPartnerId`); deleting that payment deletes
   the entry). **Settlement** = partner dues cleared: snapshot `lines`/`transfers` JSON + every unsettled entry dated ≤ `asOf`

@@ -119,7 +119,6 @@ export function EntryModal({
     if (!(Number(v.amount) > 0)) errs.amount = 'Enter an amount greater than 0';
     if (!v.categoryId) errs.categoryId = 'Choose a category';
     if (!v.partnerId) errs.partnerId = v.direction === 'IN' ? 'Who received the money?' : 'Who paid?';
-    if (category?.isCustomerBill && !v.customer) errs.customer = 'Choose the customer who paid';
     if (!v.occurredAt) errs.occurredAt = 'Required';
     setErrors(errs);
     if (Object.keys(errs).length) return;
@@ -218,8 +217,7 @@ export function EntryModal({
 
         {showCustomer && (
           <Field
-            label={category?.isCustomerBill ? 'Customer' : 'Customer (optional)'}
-            required={category?.isCustomerBill}
+            label="Customer (optional)"
             error={errors.customer}
             hint={category?.isCustomerBill ? 'Books the bill in the ledger only — use Payments → Record payment to also renew service.' : undefined}
           >

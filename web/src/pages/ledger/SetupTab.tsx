@@ -122,7 +122,7 @@ function CategoryModal({
         {dir === 'IN' && (
           <label className="flex items-start gap-2 text-sm text-muted-strong">
             <input type="checkbox" className="mt-0.5 size-4 accent-[#FCD535]" checked={v.isCustomerBill} onChange={(e) => setV({ ...v, isCustomerBill: e.target.checked })} />
-            <span>Customer bill — entries must name the customer. Payments recorded with “Add to ledger” use this category.</span>
+            <span>Customer bill — entries can name the customer who paid. Payments recorded with “Add to ledger” use this category.</span>
           </label>
         )}
         <label className="flex items-center gap-2 text-sm text-muted-strong">

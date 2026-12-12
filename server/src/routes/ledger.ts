@@ -235,7 +235,6 @@ async function checkRefs(
   if (!partner) throw badRequest('Partner not found');
   if (changed.partner && !partner.isActive) throw badRequest('That partner is inactive');
   if (v.customerId && !customer) throw badRequest('Customer not found');
-  if (cat.isCustomerBill && !v.customerId) throw badRequest('Choose the customer who paid this bill');
   return cat.direction;
 }
 
