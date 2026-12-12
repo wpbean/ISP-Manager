@@ -23,6 +23,9 @@ export const PERMISSIONS = [
   'dashboard:read',
   'network:read', // fiber builder (OLT / TJ box / splitter / cables)
   'network:manage',
+  'ledger:read', // business income / expense book, reports, partner dues
+  'ledger:write', // add / edit / delete unsettled entries
+  'ledger:settle', // partners, categories, clear partner dues (settlements)
   'users:manage',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
@@ -196,6 +199,15 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   ROCKET: 'Rocket',
   BANK: 'Bank',
   OTHER: 'Other',
+};
+
+// ---- Business ledger (income / expenses) ---------------------------------------
+export const LEDGER_DIRECTIONS = ['IN', 'OUT'] as const;
+export type LedgerDirection = (typeof LEDGER_DIRECTIONS)[number];
+
+export const LEDGER_DIRECTION_LABELS: Record<LedgerDirection, string> = {
+  IN: 'Income',
+  OUT: 'Expense',
 };
 
 // ---- Misc ---------------------------------------------------------------

@@ -2,7 +2,7 @@
  * Seeds demo data. Safe to re-run: wipes customers/payments, upserts staff users.
  *   npm run db:seed
  */
-import { PrismaClient, type CustomerStatus, type PaymentMethod } from '@prisma/client';
+import { PrismaClient, type CustomerStatus, type PaymentMethod, type Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { resyncCustomers } from '../src/services/network';
 
@@ -59,6 +59,8 @@ async function main() {
   }
   const collectors = [admin, users[1]!, users[3]!];
 
+  await prisma.ledgerEntry.deleteMany();
+  await prisma.settlement.deleteMany();
   await prisma.payment.deleteMany();
   await prisma.customer.deleteMany();
   await prisma.fiberNode.deleteMany(); // cables cascade
@@ -149,13 +151,63 @@ async function main() {
   }
 
   const fiber = await seedFiberNetwork();
+  const ledger = await seedLedger(admin.id, users[1]!.id);
 
   // Keep autoincrement sequences ahead of the explicitly-set seq values.
   await prisma.$executeRawUnsafe(`SELECT setval(pg_get_serial_sequence('"Customer"', 'seq'), (SELECT COALESCE(MAX(seq), 1) FROM "Customer"))`);
   await prisma.$executeRawUnsafe(`SELECT setval(pg_get_serial_sequence('"Payment"', 'seq'), (SELECT COALESCE(MAX(seq), 1) FROM "Payment"))`);
 
-  console.log(`Seeded ${users.length} users, 64 customers, ${paySeq} payments, fiber network (${fiber} customers patched).`);
+  console.log(`Seeded ${users.length} users, 64 customers, ${paySeq} payments, fiber network (${fiber} customers patched), ${ledger} ledger entries.`);
   console.log('Login: admin@isp.local / admin12345  (staff: manager@ / tech@ / billing@isp.local — staff12345)');
+}
+
+/** Three partners and ~3 months of business income / expenses (categories come from the migration). */
+async function seedLedger(adminId: string, managerId: string) {
+  const partners = [];
+  for (const p of [
+    { name: 'Partner A (Admin)', sharePercent: 40, userId: adminId },
+    { name: 'Partner B (Manager)', sharePercent: 30, userId: managerId },
+    { name: 'Partner C', sharePercent: 30, userId: null },
+  ]) {
+    partners.push(await prisma.partner.upsert({ where: { name: p.name }, update: {}, create: p }));
+  }
+  const expenses = [
+    { id: 'lcat_out_bandwidth', min: 15000, max: 25000, monthly: true },
+    { id: 'lcat_out_salary', min: 12000, max: 12000, monthly: true },
+    { id: 'lcat_out_rent', min: 8000, max: 8000, monthly: true },
+    { id: 'lcat_out_electricity', min: 1500, max: 3000, monthly: true },
+    { id: 'lcat_out_fiber', min: 2000, max: 9000, monthly: false },
+    { id: 'lcat_out_equipment', min: 1800, max: 12000, monthly: false },
+    { id: 'lcat_out_transport', min: 200, max: 900, monthly: false },
+    { id: 'lcat_out_maintenance', min: 300, max: 2500, monthly: false },
+  ];
+  const now = new Date();
+  const customers = await prisma.customer.findMany({ select: { id: true, monthlyFee: true }, take: 25 });
+  const rows: Prisma.LedgerEntryCreateManyInput[] = [];
+  for (let back = 2; back >= 0; back--) {
+    const base = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1, 6));
+    const at = (day: number) => {
+      const d = new Date(base.getTime() + (day - 1) * 86400000 + int(0, 10) * 3600000);
+      return d > now ? null : d;
+    };
+    for (const e of expenses) {
+      const times = e.monthly ? 1 : int(1, 3);
+      for (let k = 0; k < times; k++) {
+        const occurredAt = at(int(1, 28));
+        if (!occurredAt) continue;
+        rows.push({ direction: 'OUT', amount: int(e.min, e.max), occurredAt, categoryId: e.id, partnerId: pick(partners).id, method: pick(METHODS), createdById: adminId });
+      }
+    }
+    for (const c of customers) {
+      const occurredAt = at(int(1, 10));
+      if (!occurredAt) continue;
+      rows.push({ direction: 'IN', amount: Number(c.monthlyFee), occurredAt, categoryId: 'lcat_in_bill', customerId: c.id, partnerId: pick(partners).id, method: pick(METHODS), createdById: adminId });
+    }
+    const conn = at(int(5, 25));
+    if (conn) rows.push({ direction: 'IN', amount: 1000 * int(1, 3), occurredAt: conn, categoryId: 'lcat_in_connection', partnerId: pick(partners).id, method: 'CASH', note: 'Connection fees', createdById: adminId });
+  }
+  await prisma.ledgerEntry.createMany({ data: rows });
+  return rows.length;
 }
 
 /** Small demo PON in Mirpur: OLT → 2 TJ boxes → splitters (one cascaded) → customers. */

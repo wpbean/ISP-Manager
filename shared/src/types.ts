@@ -1,4 +1,4 @@
-import type { CustomerStatus, FiberNodeType, PaymentMethod, Role } from './constants';
+import type { CustomerStatus, FiberNodeType, LedgerDirection, PaymentMethod, Role } from './constants';
 
 /** API response shapes (dates are ISO strings / "YYYY-MM-DD" for date-only). */
 
@@ -204,4 +204,125 @@ export interface FiberNetwork {
   nodes: FiberNode[];
   links: FiberLink[];
   customers: FiberCustomer[];
+}
+
+// ---- Business ledger (income / expenses) & partners -----------------------------
+export interface Partner {
+  id: string;
+  name: string;
+  phone: string | null;
+  sharePercent: number;
+  isActive: boolean;
+  userId: string | null;
+  user: Pick<User, 'id' | 'name'> | null;
+  notes: string | null;
+  /** Number of ledger entries (a partner with entries can only be deactivated). */
+  entryCount: number;
+  createdAt: string;
+}
+
+export interface LedgerCategory {
+  id: string;
+  name: string;
+  direction: LedgerDirection;
+  isCustomerBill: boolean;
+  isActive: boolean;
+  entryCount: number;
+}
+
+export interface LedgerEntry {
+  id: string;
+  direction: LedgerDirection;
+  amount: number;
+  occurredAt: string;
+  method: PaymentMethod;
+  note: string | null;
+  category: Pick<LedgerCategory, 'id' | 'name' | 'isCustomerBill'>;
+  partner: Pick<Partner, 'id' | 'name'>;
+  customer: Pick<Customer, 'id' | 'customerCode' | 'name' | 'phone'> | null;
+  /** Linked customer payment (entry created from Record payment). */
+  payment: Pick<Payment, 'id' | 'receiptNo'> | null;
+  settlement: { id: string; seq: number; createdAt: string } | null;
+  createdBy: Pick<User, 'id' | 'name'> | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LedgerEntryListMeta {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+  totalIn: number;
+  totalOut: number;
+}
+
+export interface LedgerReport {
+  from: string | null;
+  to: string | null;
+  totals: { in: number; out: number; net: number; entries: number };
+  byCategory: { categoryId: string; name: string; direction: LedgerDirection; total: number; count: number }[];
+  byPartner: { partnerId: string; name: string; in: number; out: number }[];
+  byMethod: { method: PaymentMethod; in: number; out: number }[];
+  /** One row per month in the range (YYYY-MM), in business timezone. */
+  monthly: { month: string; in: number; out: number; net: number }[];
+}
+
+/** One partner's position in a dues calculation (positive balance = owes the others). */
+export interface DuesLine {
+  partnerId: string;
+  name: string;
+  /** Effective share used (normalised percent). */
+  sharePercent: number;
+  /** Income this partner received / holds. */
+  received: number;
+  /** Expenses this partner paid. */
+  paid: number;
+  /** received − paid: business money currently with this partner (negative = out of pocket). */
+  held: number;
+  /** This partner's share of the net result (share × (total in − total out)). */
+  fairShare: number;
+  /** held − fairShare: > 0 pays out, < 0 gets paid back. */
+  balance: number;
+}
+
+export interface DuesTransfer {
+  fromPartnerId: string;
+  fromName: string;
+  toPartnerId: string;
+  toName: string;
+  amount: number;
+}
+
+/** Current (unsettled) partner dues — GET /ledger/dues. */
+export interface DuesSummary {
+  asOf: string;
+  entryCount: number;
+  periodFrom: string | null;
+  periodTo: string | null;
+  totalIn: number;
+  totalOut: number;
+  net: number;
+  lines: DuesLine[];
+  transfers: DuesTransfer[];
+  lastSettlement: Pick<Settlement, 'id' | 'seq' | 'asOf' | 'createdAt'> | null;
+  /** Unsettled entries dated after `asOf` (not included). */
+  laterEntries: number;
+}
+
+export interface Settlement {
+  id: string;
+  seq: number;
+  asOf: string;
+  periodFrom: string | null;
+  periodTo: string | null;
+  entryCount: number;
+  totalIn: number;
+  totalOut: number;
+  net: number;
+  lines: DuesLine[];
+  transfers: DuesTransfer[];
+  note: string | null;
+  createdBy: Pick<User, 'id' | 'name'> | null;
+  createdAt: string;
 }

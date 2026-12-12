@@ -15,6 +15,7 @@ const QuickAddPage = lazy(() => import('@/pages/QuickAdd').then((m) => ({ defaul
 const PaymentsPage = lazy(() => import('@/pages/Payments').then((m) => ({ default: m.PaymentsPage })));
 const ReceiptPage = lazy(() => import('@/pages/Receipt').then((m) => ({ default: m.ReceiptPage })));
 const NetworkBuilderPage = lazy(() => import('@/pages/network/NetworkBuilder').then((m) => ({ default: m.NetworkBuilderPage })));
+const LedgerPage = lazy(() => import('@/pages/ledger/LedgerPage').then((m) => ({ default: m.LedgerPage })));
 const UsersPage = lazy(() => import('@/pages/Users').then((m) => ({ default: m.UsersPage })));
 const SettingsPage = lazy(() => import('@/pages/Settings').then((m) => ({ default: m.SettingsPage })));
 
@@ -65,6 +66,7 @@ export function App() {
           element={<Gate anyOf={['customers:update', 'customers:update_network']}><CustomerFormPage /></Gate>}
         />
         <Route path="payments" element={<Gate perm="payments:read"><PaymentsPage /></Gate>} />
+        <Route path="expenses" element={<Gate perm="ledger:read"><LedgerPage /></Gate>} />
         <Route path="map" element={<Navigate to="/network" replace />} />
         <Route path="network" element={<Gate perm="network:read"><NetworkBuilderPage /></Gate>} />
         <Route path="users" element={<Gate perm="users:manage"><UsersPage /></Gate>} />

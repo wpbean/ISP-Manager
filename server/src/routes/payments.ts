@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import type { Prisma } from '@prisma/client';
-import { paymentCreateSchema, paymentListQuerySchema } from '@isp/shared';
+import { can, paymentCreateSchema, paymentListQuerySchema } from '@isp/shared';
 import { prisma } from '../lib/prisma';
-import { badRequest, notFound } from '../lib/http';
+import { badRequest, forbidden, notFound } from '../lib/http';
 import { paginate, paymentInclude, serializeCustomer, serializePayment } from '../lib/serialize';
 import { addDays, todayStr, zonedDayStart } from '../lib/dates';
 import { requirePermission } from '../middleware/auth';
@@ -77,6 +77,23 @@ paymentsRouter.post('/', requirePermission('payments:create'), async (req, res) 
     collectedById = input.collectedById;
   }
 
+  // Optional: book the money in the business ledger as income received by a partner.
+  let ledger: { partnerId: string; categoryId: string } | null = null;
+  if (input.ledgerPartnerId) {
+    if (!can(req.user!.role, 'ledger:write')) throw forbidden('You cannot add entries to the business ledger');
+    const [partner, category] = await Promise.all([
+      prisma.partner.findUnique({ where: { id: input.ledgerPartnerId }, select: { isActive: true } }),
+      prisma.ledgerCategory.findFirst({
+        where: { direction: 'IN', isCustomerBill: true, isActive: true },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true },
+      }),
+    ]);
+    if (!partner?.isActive) throw badRequest('Ledger partner not found or inactive');
+    if (!category) throw badRequest('No active "customer bill" income category — add one under Expenses → Categories');
+    ledger = { partnerId: input.ledgerPartnerId, categoryId: category.id };
+  }
+
   const renewal = input.months > 0 ? computeRenewal(customer, input.months) : null;
   // Backdated payments are stored at midday of that business day.
   const paidAt =
@@ -105,6 +122,22 @@ paymentsRouter.post('/', requirePermission('payments:create'), async (req, res) 
       data: { receiptNo: formatReceiptNo(created.seq, paidAt) },
       include: paymentInclude,
     });
+    if (ledger) {
+      await tx.ledgerEntry.create({
+        data: {
+          direction: 'IN',
+          amount: input.amount,
+          occurredAt: paidAt,
+          method: input.method,
+          note: input.note ?? null,
+          categoryId: ledger.categoryId,
+          partnerId: ledger.partnerId,
+          customerId: customer.id,
+          paymentId: payment.id,
+          createdById: req.user!.id,
+        },
+      });
+    }
     const updatedCustomer = renewal
       ? await tx.customer.update({
           where: { id: customer.id },
@@ -127,8 +160,16 @@ paymentsRouter.post('/', requirePermission('payments:create'), async (req, res) 
  * back to the day before that payment's period started.
  */
 paymentsRouter.delete('/:id', requirePermission('payments:delete'), async (req, res) => {
-  const payment = await prisma.payment.findUnique({ where: { id: String(req.params.id) } });
+  const payment = await prisma.payment.findUnique({
+    where: { id: String(req.params.id) },
+    include: { ledgerEntry: { select: { id: true, settlement: { select: { seq: true } } } } },
+  });
   if (!payment) throw notFound('Payment');
+  if (payment.ledgerEntry?.settlement) {
+    throw badRequest(
+      `This payment is in the business ledger and was cleared in settlement #${payment.ledgerEntry.settlement.seq}. Undo that settlement first.`,
+    );
+  }
 
   await prisma.$transaction(async (tx) => {
     if (payment.periodFrom && payment.periodTo) {
@@ -140,6 +181,8 @@ paymentsRouter.delete('/:id', requirePermission('payments:delete'), async (req, 
         throw badRequest('Only the latest renewal payment can be deleted. Delete newer payments first.');
       }
     }
+    // The ledger income booked with this payment goes too.
+    if (payment.ledgerEntry) await tx.ledgerEntry.delete({ where: { id: payment.ledgerEntry.id } });
     await tx.payment.delete({ where: { id: payment.id } });
   });
   res.status(204).end();

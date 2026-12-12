@@ -11,6 +11,7 @@ import { customersRouter } from './routes/customers';
 import { paymentsRouter } from './routes/payments';
 import { dashboardRouter } from './routes/dashboard';
 import { networkRouter } from './routes/network';
+import { ledgerRouter } from './routes/ledger';
 
 export function createApp() {
   const app = express();
@@ -36,6 +37,7 @@ export function createApp() {
   v1.use('/payments', paymentsRouter);
   v1.use('/dashboard', dashboardRouter);
   v1.use('/network', networkRouter);
+  v1.use('/ledger', ledgerRouter);
   app.use('/api/v1', v1);
 
   app.use(notFoundHandler);

@@ -36,6 +36,11 @@ enum PaymentMethod {
   OTHER
 }
 
+enum LedgerDirection {
+  IN
+  OUT
+}
+
 model User {
   id           String    @id @default(cuid())
   name         String
@@ -48,15 +53,18 @@ model User {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  customersCreated Customer[] @relation("CustomerCreatedBy")
-  payments         Payment[]  @relation("PaymentCollectedBy")
+  customersCreated Customer[]    @relation("CustomerCreatedBy")
+  payments         Payment[]     @relation("PaymentCollectedBy")
+  partner          Partner?
+  ledgerEntries    LedgerEntry[] @relation("LedgerEntryCreatedBy")
+  settlements      Settlement[]  @relation("SettlementCreatedBy")
 }
 
 model Customer {
-  id           String         @id @default(cuid())
+  id           String @id @default(cuid())
   /// Human-friendly ID, e.g. C-000123 (generated from `seq`).
-  customerCode String         @unique
-  seq          Int            @unique @default(autoincrement())
+  customerCode String @unique
+  seq          Int    @unique @default(autoincrement())
 
   // Basic
   name     String
@@ -119,19 +127,20 @@ model Customer {
   fiberNodeId String?
   fiberNode   FiberNode? @relation(fields: [fiberNodeId], references: [id], onDelete: SetNull)
 
-  createdById String?
-  createdBy   User?     @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  payments    Payment[]
+  createdById   String?
+  createdBy     User?         @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  payments      Payment[]
+  ledgerEntries LedgerEntry[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([fiberNodeId, splitterPort])
   @@index([status])
   @@index([expireDate])
   @@index([area])
   @@index([phone])
   @@index([name])
-  @@unique([fiberNodeId, splitterPort])
 }
 
 /// A device in the passive optical network: OLT, joint/TJ box, or splitter.
@@ -236,8 +245,106 @@ model Payment {
   note          String?
   collectedById String?
   collectedBy   User?         @relation("PaymentCollectedBy", fields: [collectedById], references: [id], onDelete: SetNull)
+  ledgerEntry   LedgerEntry?
   createdAt     DateTime      @default(now())
 
   @@index([customerId])
   @@index([paidAt])
+}
+
+// ---- Business ledger (income / expenses) & partner settlements ------------------
+
+/// A business partner / manager who pays expenses or receives income on the business's behalf.
+model Partner {
+  id           String  @id @default(cuid())
+  name         String  @unique
+  phone        String?
+  /// Profit/loss share in percent. Used as a weight when settling (all zero = equal split).
+  sharePercent Decimal @default(0) @db.Decimal(5, 2)
+  isActive     Boolean @default(true)
+  /// Optional staff login of this partner (pre-selects them in forms).
+  userId       String? @unique
+  user         User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  notes        String?
+
+  entries LedgerEntry[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model LedgerCategory {
+  id             String          @id @default(cuid())
+  name           String
+  direction      LedgerDirection
+  /// Customer bill collection: entries must name the customer.
+  isCustomerBill Boolean         @default(false)
+  isActive       Boolean         @default(true)
+
+  entries LedgerEntry[]
+
+  createdAt DateTime @default(now())
+
+  @@unique([direction, name])
+}
+
+/// One money movement: IN = received by `partner`, OUT = paid by `partner`.
+model LedgerEntry {
+  id         String          @id @default(cuid())
+  direction  LedgerDirection
+  amount     Decimal         @db.Decimal(12, 2)
+  occurredAt DateTime
+  method     PaymentMethod   @default(CASH)
+  note       String?
+
+  categoryId String
+  category   LedgerCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  partnerId  String
+  partner    Partner        @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  /// Set when the entry was created together with a customer payment (Payments → "Add to ledger").
+  paymentId  String?   @unique
+  payment    Payment?  @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  /// Settlement that cleared this entry. Settled entries are locked.
+  settlementId String?
+  settlement   Settlement? @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+
+  createdById String?
+  createdBy   User?   @relation("LedgerEntryCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([occurredAt])
+  @@index([partnerId])
+  @@index([categoryId])
+  @@index([settlementId])
+  @@index([customerId])
+}
+
+/// Partner dues cleared: snapshot of every partner's balance and the transfers that evened them out.
+model Settlement {
+  id         String    @id @default(cuid())
+  seq        Int       @unique @default(autoincrement())
+  /// Entries dated up to this instant (and not yet settled) were included.
+  asOf       DateTime
+  periodFrom DateTime?
+  periodTo   DateTime?
+  entryCount Int
+  totalIn    Decimal   @db.Decimal(14, 2)
+  totalOut   Decimal   @db.Decimal(14, 2)
+  /// [{ partnerId, name, sharePercent, received, paid, held, fairShare, balance }]
+  lines      Json
+  /// [{ fromPartnerId, fromName, toPartnerId, toName, amount }]
+  transfers  Json
+  note       String?
+
+  entries LedgerEntry[]
+
+  createdById String?
+  createdBy   User?    @relation("SettlementCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
 }

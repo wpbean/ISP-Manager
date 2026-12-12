@@ -17,7 +17,23 @@ import type {
   FiberNode,
   FiberNodeInput,
   FiberNodeUpdateInput,
+  DuesSummary,
+  LedgerCategory,
+  LedgerCategoryInput,
+  LedgerCategoryUpdateInput,
+  LedgerEntry,
+  LedgerEntryInput,
+  LedgerEntryListMeta,
+  LedgerEntryListQuery,
+  LedgerEntryUpdateInput,
+  LedgerReport,
+  LedgerReportQuery,
   Paginated,
+  Partner,
+  PartnerInput,
+  PartnerUpdateInput,
+  Settlement,
+  SettlementCreateInput,
   Payment,
   PaymentCreateInput,
   PaymentListQuery,
@@ -27,7 +43,7 @@ import type {
   UserCreateInput,
   UserUpdateInput,
 } from '@isp/shared';
-import { api } from './api';
+import { api, downloadFile } from './api';
 import { record as recordNetworkChange, tracked } from './networkHistory';
 
 const clean = (o: object) =>
@@ -157,6 +173,7 @@ export function useCreatePayment() {
       (await api.post<{ data: Payment; customer: Customer }>('/payments', body)).data,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['payments'] });
+      qc.invalidateQueries({ queryKey: ['ledger'] });
       qc.invalidateQueries({ queryKey: ['customers'] });
       qc.invalidateQueries({ queryKey: ['customer'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
@@ -170,6 +187,7 @@ export function useDeletePayment() {
     mutationFn: async (id: string) => api.delete(`/payments/${id}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['payments'] });
+      qc.invalidateQueries({ queryKey: ['ledger'] });
       qc.invalidateQueries({ queryKey: ['customer'] });
       qc.invalidateQueries({ queryKey: ['customers'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
@@ -337,4 +355,120 @@ export function useUnassignPort() {
     mutationFn: (customerId: string) =>
       t.track(`Unpatch ${t.customerName(customerId)}`, () => api.delete(`/network/assignments/${customerId}`)),
   });
+}
+
+// ---- Business ledger (income / expenses) & partner dues ------------------------------
+/** Every ledger change can move totals, reports and partner dues — refresh them all. */
+function useInvalidateLedger() {
+  const qc = useQueryClient();
+  return () => qc.invalidateQueries({ queryKey: ['ledger'] });
+}
+
+export const useLedgerEntries = (params: Partial<LedgerEntryListQuery>) =>
+  useQuery({
+    queryKey: ['ledger', 'entries', params],
+    queryFn: async () =>
+      (await api.get<{ data: LedgerEntry[]; meta: LedgerEntryListMeta }>('/ledger/entries', { params: clean(params) })).data,
+    placeholderData: keepPreviousData,
+  });
+
+export const exportLedgerEntries = (params: Partial<LedgerEntryListQuery>) =>
+  downloadFile('/ledger/entries/export', clean(params));
+
+export function useSaveLedgerEntry(id?: string) {
+  const invalidate = useInvalidateLedger();
+  return useMutation({
+    mutationFn: async (body: LedgerEntryInput | LedgerEntryUpdateInput) =>
+      id
+        ? (await api.patch<{ data: LedgerEntry }>(`/ledger/entries/${id}`, body)).data.data
+        : (await api.post<{ data: LedgerEntry }>('/ledger/entries', body)).data.data,
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeleteLedgerEntry() {
+  const invalidate = useInvalidateLedger();
+  return useMutation({ mutationFn: async (id: string) => api.delete(`/ledger/entries/${id}`), onSuccess: invalidate });
+}
+
+export const usePartners = (enabled = true) =>
+  useQuery({
+    queryKey: ['ledger', 'partners'],
+    enabled,
+    queryFn: async () => (await api.get<{ data: Partner[] }>('/ledger/partners')).data.data,
+    staleTime: 60_000,
+  });
+
+export function useSavePartner(id?: string) {
+  const invalidate = useInvalidateLedger();
+  return useMutation({
+    mutationFn: async (body: PartnerInput | PartnerUpdateInput) =>
+      id
+        ? (await api.patch<{ data: Partner }>(`/ledger/partners/${id}`, body)).data.data
+        : (await api.post<{ data: Partner }>('/ledger/partners', body)).data.data,
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeletePartner() {
+  const invalidate = useInvalidateLedger();
+  return useMutation({ mutationFn: async (id: string) => api.delete(`/ledger/partners/${id}`), onSuccess: invalidate });
+}
+
+export const useLedgerCategories = (enabled = true) =>
+  useQuery({
+    queryKey: ['ledger', 'categories'],
+    enabled,
+    queryFn: async () => (await api.get<{ data: LedgerCategory[] }>('/ledger/categories')).data.data,
+    staleTime: 60_000,
+  });
+
+export function useSaveLedgerCategory(id?: string) {
+  const invalidate = useInvalidateLedger();
+  return useMutation({
+    mutationFn: async (body: LedgerCategoryInput | LedgerCategoryUpdateInput) =>
+      id
+        ? (await api.patch<{ data: LedgerCategory }>(`/ledger/categories/${id}`, body)).data.data
+        : (await api.post<{ data: LedgerCategory }>('/ledger/categories', body)).data.data,
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeleteLedgerCategory() {
+  const invalidate = useInvalidateLedger();
+  return useMutation({ mutationFn: async (id: string) => api.delete(`/ledger/categories/${id}`), onSuccess: invalidate });
+}
+
+export const useLedgerReport = (params: Partial<LedgerReportQuery>) =>
+  useQuery({
+    queryKey: ['ledger', 'report', params],
+    queryFn: async () => (await api.get<{ data: LedgerReport }>('/ledger/report', { params: clean(params) })).data.data,
+    placeholderData: keepPreviousData,
+  });
+
+export const useDues = (asOf?: string) =>
+  useQuery({
+    queryKey: ['ledger', 'dues', asOf ?? null],
+    queryFn: async () => (await api.get<{ data: DuesSummary }>('/ledger/dues', { params: asOf ? { asOf } : {} })).data.data,
+    placeholderData: keepPreviousData,
+  });
+
+export const useSettlements = () =>
+  useQuery({
+    queryKey: ['ledger', 'settlements'],
+    queryFn: async () => (await api.get<{ data: Settlement[] }>('/ledger/settlements')).data.data,
+  });
+
+export function useCreateSettlement() {
+  const invalidate = useInvalidateLedger();
+  return useMutation({
+    mutationFn: async (body: SettlementCreateInput) =>
+      (await api.post<{ data: Settlement }>('/ledger/settlements', body)).data.data,
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeleteSettlement() {
+  const invalidate = useInvalidateLedger();
+  return useMutation({ mutationFn: async (id: string) => api.delete(`/ledger/settlements/${id}`), onSuccess: invalidate });
 }

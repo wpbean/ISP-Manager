@@ -4,7 +4,7 @@ import { useForm, useWatch } from 'react-hook-form';
 import { CalendarCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { BILLING_CYCLE_DAYS, PAYMENT_METHODS, PAYMENT_METHOD_LABELS, ROLE_LABELS, type Customer, type PaymentMethod } from '@isp/shared';
-import { useCollectors, useCreatePayment } from '@/lib/queries';
+import { useCollectors, useCreatePayment, usePartners } from '@/lib/queries';
 import { useAuth } from '@/lib/auth';
 import { errorMessage } from '@/lib/api';
 import { fmtDate, fmtMoney, todayISO } from '@/lib/format';
@@ -18,6 +18,7 @@ interface Values {
   paidAt: string;
   note: string;
   collectedById: string;
+  ledgerPartnerId: string;
 }
 
 /** Mirrors server/src/services/billing.ts computeRenewal — preview only. */
@@ -36,15 +37,26 @@ function previewRenewal(expireDate: string | null, months: number) {
 export function PaymentModal({ customer, open, onClose }: { customer: Customer; open: boolean; onClose: () => void }) {
   const navigate = useNavigate();
   const create = useCreatePayment();
-  const { user } = useAuth();
+  const { user, can } = useAuth();
+  const canLedger = can('ledger:write');
   const { data: collectors } = useCollectors(open);
+  const { data: partners } = usePartners(open && canLedger);
+  const activePartners = (partners ?? []).filter((p) => p.isActive);
+  // Book the money in the business ledger by default when the logged-in user is a partner.
+  const defaultPartner = activePartners.find((p) => p.userId === user?.id)?.id ?? '';
   const { register, handleSubmit, control, setValue, reset, getFieldState, formState } = useForm<Values>({
-    defaultValues: { amount: String(customer.monthlyFee), months: '1', method: 'CASH', transactionId: '', paidAt: todayISO(), note: '', collectedById: user?.id ?? '' },
+    defaultValues: { amount: String(customer.monthlyFee), months: '1', method: 'CASH', transactionId: '', paidAt: todayISO(), note: '', collectedById: user?.id ?? '', ledgerPartnerId: defaultPartner },
   });
 
   useEffect(() => {
-    if (open) reset({ amount: String(customer.monthlyFee), months: '1', method: 'CASH', transactionId: '', paidAt: todayISO(), note: '', collectedById: user?.id ?? '' });
+    if (open) reset({ amount: String(customer.monthlyFee), months: '1', method: 'CASH', transactionId: '', paidAt: todayISO(), note: '', collectedById: user?.id ?? '', ledgerPartnerId: defaultPartner });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset on open only; partner default is applied below
   }, [open, customer.monthlyFee, reset, user?.id]);
+
+  // Partners load after the modal opens: fill the ledger default unless it was already chosen.
+  useEffect(() => {
+    if (open && defaultPartner && !getFieldState('ledgerPartnerId').isDirty) setValue('ledgerPartnerId', defaultPartner);
+  }, [open, defaultPartner, getFieldState, setValue]);
 
   const [months, method] = useWatch({ control, name: ['months', 'method'] });
   const m = Number(months);
@@ -67,6 +79,7 @@ export function PaymentModal({ customer, open, onClose }: { customer: Customer; 
         paidAt: v.paidAt,
         note: v.note,
         collectedById: v.collectedById || undefined,
+        ledgerPartnerId: canLedger ? v.ledgerPartnerId || undefined : undefined,
       });
       toast.success(`Payment ${res.data.receiptNo} recorded`, {
         description: res.data.periodTo ? `Service extended to ${fmtDate(res.data.periodTo)}` : undefined,
@@ -136,6 +149,16 @@ export function PaymentModal({ customer, open, onClose }: { customer: Customer; 
               ))}
             </Select>
           </Field>
+          {canLedger && activePartners.length > 0 && (
+            <Field label="Add to business ledger" hint="Books this money as customer-bill income received by the partner.">
+              <Select {...register('ledgerPartnerId')}>
+                <option value="">Don't add</option>
+                {activePartners.map((p) => (
+                  <option key={p.id} value={p.id}>Received by {p.name}{p.userId === user?.id ? ' (you)' : ''}</option>
+                ))}
+              </Select>
+            </Field>
+          )}
         </div>
         <Field label="Note">
           <Textarea {...register('note')} className="min-h-[64px]" placeholder="Optional" />

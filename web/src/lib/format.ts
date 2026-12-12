@@ -1,9 +1,14 @@
 import { CURRENCY, EXPIRING_SOON_DAYS } from '@isp/shared';
 
 const money = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
+const money2 = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 
-export const fmtMoney = (n: number | null | undefined) => `${CURRENCY.symbol}${money.format(n ?? 0)}`;
+/** ৳1,200 for whole amounts, ৳1,200.50 (always two decimals) otherwise. */
+export const fmtMoney = (n: number | null | undefined) => {
+  const v = n ?? 0;
+  return `${CURRENCY.symbol}${(Number.isInteger(Math.round(v * 100) / 100) ? money : money2).format(v)}`;
+};
 export const fmtCompactMoney = (n: number) => `${CURRENCY.symbol}${compact.format(n)}`;
 export const fmtNumber = (n: number | null | undefined) => (n == null ? '—' : money.format(n));
 

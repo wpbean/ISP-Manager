@@ -3,6 +3,7 @@ import {
   BULK_EDIT_FIELDS,
   CUSTOMER_STATUSES,
   FIBER_NODE_TYPES,
+  LEDGER_DIRECTIONS,
   PAYMENT_METHODS,
   ROLES,
 } from './constants';
@@ -211,6 +212,11 @@ export const paymentCreateSchema = z.object({
   note: optStr(500),
   /** Staff user who collected the money. Defaults to the logged-in user. */
   collectedById: optStr(64),
+  /**
+   * Also add the money to the business ledger as income received by this partner
+   * (category = the "customer bill" income category). Needs `ledger:write`.
+   */
+  ledgerPartnerId: optStr(64),
 });
 export type PaymentCreateInput = z.input<typeof paymentCreateSchema>;
 
@@ -320,3 +326,92 @@ export const fiberAssignSchema = z.object({
   port: z.coerce.number().int().min(1).max(128),
 });
 export type FiberAssignInput = z.input<typeof fiberAssignSchema>;
+
+// ---- Business ledger (income / expenses) & partners -----------------------------
+/** Accepts an ISO timestamp (or "YYYY-MM-DD"); output is a Date. */
+const optDateTime = z.preprocess(
+  emptyToNull,
+  z.coerce.date({ error: 'Invalid date / time' }).nullable(),
+).optional();
+
+const partnerBase = z.object({
+  name: z.string().trim().min(2, 'Name is required').max(100),
+  phone: optPhone,
+  /** Profit / loss share in percent (weights; all 0 = equal split). */
+  sharePercent: z.coerce.number({ error: 'Must be a number' }).min(0).max(100),
+  isActive: z.boolean(),
+  /** Staff login of this partner (optional). */
+  userId: optStr(64),
+  notes: optStr(1000),
+});
+export const partnerCreateSchema = partnerBase.extend({
+  sharePercent: partnerBase.shape.sharePercent.default(0),
+  isActive: z.boolean().default(true),
+});
+export type PartnerInput = z.input<typeof partnerCreateSchema>;
+// NB: default-free base (zod 4 .default() fires inside .partial()).
+export const partnerUpdateSchema = partnerBase.partial();
+export type PartnerUpdateInput = z.input<typeof partnerUpdateSchema>;
+
+const ledgerCategoryBase = z.object({
+  name: z.string().trim().min(2, 'Name is required').max(100),
+  direction: z.enum(LEDGER_DIRECTIONS),
+  isCustomerBill: z.boolean(),
+  isActive: z.boolean(),
+});
+export const ledgerCategoryCreateSchema = ledgerCategoryBase.extend({
+  isCustomerBill: z.boolean().default(false),
+  isActive: z.boolean().default(true),
+});
+export type LedgerCategoryInput = z.input<typeof ledgerCategoryCreateSchema>;
+// Direction is fixed after creation (it would flip the meaning of existing entries).
+export const ledgerCategoryUpdateSchema = ledgerCategoryBase.omit({ direction: true }).partial();
+export type LedgerCategoryUpdateInput = z.input<typeof ledgerCategoryUpdateSchema>;
+
+const ledgerEntryBase = z.object({
+  direction: z.enum(LEDGER_DIRECTIONS),
+  amount: z.coerce.number({ error: 'Must be a number' }).positive('Amount must be > 0').max(100_000_000),
+  /** When the money moved (ISO timestamp). Defaults to now. */
+  occurredAt: optDateTime,
+  categoryId: z.string().min(1, 'Choose a category'),
+  /** Partner who received (IN) or paid (OUT) the money. */
+  partnerId: z.string().min(1, 'Choose who paid / received'),
+  method: z.enum(PAYMENT_METHODS),
+  /** Customer the money came from (required for "customer bill" categories). */
+  customerId: optStr(64),
+  note: optStr(1000),
+});
+export const ledgerEntryCreateSchema = ledgerEntryBase.extend({ method: z.enum(PAYMENT_METHODS).default('CASH') });
+export type LedgerEntryInput = z.input<typeof ledgerEntryCreateSchema>;
+export const ledgerEntryUpdateSchema = ledgerEntryBase.partial();
+export type LedgerEntryUpdateInput = z.input<typeof ledgerEntryUpdateSchema>;
+
+export const ledgerEntryListQuerySchema = z.object({
+  q: z.string().trim().optional(),
+  direction: z.enum(LEDGER_DIRECTIONS).optional(),
+  categoryId: z.string().optional(),
+  partnerId: z.string().optional(),
+  customerId: z.string().optional(),
+  /** settled = cleared in a settlement; unsettled = still counts toward current partner dues. */
+  settled: z.enum(['settled', 'unsettled']).optional(),
+  settlementId: z.string().optional(),
+  from: optDate,
+  to: optDate,
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(200).default(25),
+});
+export type LedgerEntryListQuery = z.infer<typeof ledgerEntryListQuerySchema>;
+
+export const ledgerReportQuerySchema = z.object({
+  from: optDate,
+  to: optDate,
+  partnerId: z.string().optional(),
+});
+export type LedgerReportQuery = z.infer<typeof ledgerReportQuerySchema>;
+
+export const settlementCreateSchema = z.object({
+  /** Include unsettled entries dated up to this instant. Defaults to now. */
+  asOf: optDateTime,
+  note: optStr(1000),
+});
+export type SettlementCreateInput = z.input<typeof settlementCreateSchema>;

@@ -66,6 +66,15 @@ Demo logins (after seed): `admin@isp.local / admin12345`; `manager@`, `tech@`, `
   `resyncCustomers()` traces upstream (through TJ boxes by splice: out core ← In `spliceIn`) and overwrites the customer's `oltName`, `ponPort`, `splitterName`, `splitterRatio`,
   `boxName`, `coreColor` (port N → TIA-598 color `fiberColorFor(N)`) — never clears them with nulls.
 - "Expired" is **derived** (`expireDate < today`), not a status value.
+- **Business ledger** (nav "Expenses", `/expenses`, `web/src/pages/ledger`): **Partner** (name, `sharePercent` = weight,
+  all 0 → equal split; optional `userId` staff link pre-selects them), **LedgerCategory** (`IN | OUT`; `isCustomerBill`
+  income categories require `customerId`; default categories are inserted by the migration), **LedgerEntry** (direction is
+  always the category's; amount, `occurredAt` timestamp, method, partner who received/paid, optional customer, note,
+  `paymentId` when created from Record payment → "Add to business ledger" (`ledgerPartnerId`); deleting that payment deletes
+  the entry). **Settlement** = partner dues cleared: snapshot `lines`/`transfers` JSON + every unsettled entry dated ≤ `asOf`
+  gets `settlementId` and is locked (no edit/delete, nor delete of its payment); only the latest settlement can be undone.
+  Dues maths in `server/src/services/ledger.ts` (`computeDues`, paisa integers): held = received − paid, fair share =
+  share × (in − out), balance = held − fair (> 0 pays, < 0 gets back), greedy fewest transfers.
 
 Currency is BDT (৳); business timezone `Asia/Dhaka` decides "today" and month boundaries.
 
@@ -101,6 +110,10 @@ Currency is BDT (৳); business timezone `Asia/Dhaka` decides "today" and month 
 | `GET /payments/collectors` → active staff `{ id, name, role }` for the "Collected by" picker | `payments:create` |
 | `GET /network` → `{ nodes, links, customers }` (whole graph) | `network:read` |
 | `POST/PATCH/DELETE /network/nodes[/:id]`, `PATCH /network/positions`, `POST/PATCH/DELETE /network/links[/:id]`, `POST /network/links/:id/insert-box` `{boxId \| newBox, wholeCable, mark, lengthToBox}` (cut a cable and splice a TJ box in: A→B becomes A→box In N + box Out N→B per core), `POST /network/assignments` `{customerId,nodeId,port}`, `DELETE /network/assignments/:customerId` | `network:manage` |
+| `GET /ledger/entries?q&direction&categoryId&partnerId&customerId&settled&settlementId&from&to&page` → `{data, meta:{…,totalIn,totalOut}}`, `GET /ledger/entries/export` (CSV), `GET /ledger/report?from&to&partnerId`, `GET /ledger/dues?asOf`, `GET /ledger/settlements[/:id]` | `ledger:read` |
+| `GET /ledger/partners`, `GET /ledger/categories` | `ledger:read` or `ledger:write` |
+| `POST/PATCH/DELETE /ledger/entries[/:id]` (unsettled only) | `ledger:write` |
+| `POST/PATCH/DELETE /ledger/partners[/:id]`, `…/ledger/categories[/:id]` (used ones can only be deactivated), `POST /ledger/settlements` `{asOf?, note?}`, `DELETE /ledger/settlements/:id` (latest only) | `ledger:settle` |
 | `GET/POST/PATCH/DELETE /users` | `users:manage` |
 
 Errors are always `{ error: { message, code, details? } }` with proper HTTP status
@@ -168,3 +181,4 @@ Fiber color hex / port colors live in `@isp/shared` (`FIBER_HEX`, `fiberColorFor
 - React Native Android app consuming this API (reuse `@isp/shared` types & schemas).
 - RADIUS (FreeRADIUS `radcheck`/`radusergroup`) or MikroTik PPPoE sync and auto-suspend on expiry.
 - Packages table (currently free text per customer), SMS reminders, refresh tokens, audit log.
+- Ledger: partner-to-partner transfers between settlements, attachments (bill photos), opening balances.
