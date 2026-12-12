@@ -147,7 +147,19 @@ export function AppLayout() {
             <IconButton label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} onClick={toggle}>
               {theme === 'dark' ? <Sun className="size-[18px]" /> : <Moon className="size-[18px]" />}
             </IconButton>
-            <div ref={setSlotEl} className="flex items-center gap-2 empty:hidden" />
+            {/* Mobile: Expenses is the single (primary) shortcut; page actions repeat at the bottom of their forms.
+                Desktop: Expenses (secondary) + New Customer / page actions (primary). */}
+            {can('ledger:read') && (
+              <>
+                <Button size="sm" className="sm:hidden" onClick={() => navigate('/expenses')}>
+                  <Wallet className="size-4" /> Expenses
+                </Button>
+                <Button size="sm" variant="secondary" className="hidden sm:inline-flex" onClick={() => navigate('/expenses')}>
+                  <Wallet className="size-4" /> Expenses
+                </Button>
+              </>
+            )}
+            <div ref={setSlotEl} className="flex items-center gap-2 empty:hidden max-sm:hidden" />
             {slotClaims === 0 && can('customers:create') && (
               <Button size="sm" className="hidden sm:inline-flex" onClick={() => navigate('/customers/new')}>
                 <Plus className="size-4" /> New Customer
