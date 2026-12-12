@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { clsx } from 'clsx';
 import { Search, X } from 'lucide-react';
 import type { Customer, LedgerDirection, Partner } from '@isp/shared';
@@ -39,7 +39,7 @@ export function DirectionToggle({ value, onChange }: { value: LedgerDirection; o
           aria-checked={value === d}
           onClick={() => onChange(d)}
           className={clsx(
-            'flex h-8 items-center justify-center gap-1.5 rounded text-sm font-medium transition-colors',
+            'flex h-10 items-center justify-center gap-1.5 rounded text-sm font-medium transition-colors sm:h-8',
             value === d ? 'bg-surface text-strong' : 'text-muted hover:text-muted-strong',
           )}
         >
@@ -61,9 +61,59 @@ export function toLocalInput(iso?: string | null) {
 
 export const fromLocalInput = (v: string) => (v ? new Date(v).toISOString() : '');
 
-/** The partner linked to the logged-in staff account, if any. */
-export const myPartner = (partners: Partner[] | undefined, userId: string | undefined) =>
-  partners?.find((p) => p.isActive && p.userId && p.userId === userId);
+/**
+ * The logged-in staff member's partner: the one linked to their account, else (no link set up yet)
+ * the active, unlinked partner whose name matches theirs — full name or first name.
+ */
+export function myPartner(partners: Partner[] | undefined, user: { id: string; name: string } | null | undefined) {
+  if (!partners || !user) return undefined;
+  const active = partners.filter((p) => p.isActive);
+  const linked = active.find((p) => p.userId === user.id);
+  if (linked) return linked;
+  const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+  const full = norm(user.name);
+  const first = full.split(' ')[0] ?? '';
+  const free = active.filter((p) => !p.userId);
+  return free.find((p) => norm(p.name) === full) ?? (first ? free.find((p) => norm(p.name).split(' ')[0] === first) : undefined);
+}
+
+/** Single-choice pill buttons — quicker to tap than a <select>, especially on phones. */
+export function ChipGroup<T extends string>({
+  options,
+  value,
+  onChange,
+  invalid,
+  label,
+}: {
+  options: { value: T; label: ReactNode }[];
+  value: T | '';
+  onChange: (v: T) => void;
+  invalid?: boolean;
+  label: string;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className={clsx('flex flex-wrap gap-2', invalid && 'rounded-md ring-1 ring-down/60 ring-offset-4 ring-offset-surface')}>
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={() => onChange(o.value)}
+            className={clsx(
+              'h-10 rounded-full border px-4 text-sm font-medium transition-colors sm:h-9',
+              on ? 'border-primary bg-primary text-on-primary' : 'border-hairline bg-surface-2 text-muted-strong hover:border-primary/60 hover:text-strong',
+            )}
+          >
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export const firstOfMonth = () => `${todayISO().slice(0, 8)}01`;
 

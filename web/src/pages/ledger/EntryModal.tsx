@@ -13,8 +13,8 @@ import {
 import { useLedgerCategories, usePartners, useSaveLedgerEntry } from '@/lib/queries';
 import { useAuth } from '@/lib/auth';
 import { errorMessage } from '@/lib/api';
-import { Button, Field, Input, Modal, Select, Textarea } from '@/components/ui';
-import { CustomerSearch, DirectionToggle, fromLocalInput, myPartner, toLocalInput } from './common';
+import { Button, Field, Input, Modal, Textarea } from '@/components/ui';
+import { ChipGroup, CustomerSearch, DirectionToggle, fromLocalInput, myPartner, toLocalInput } from './common';
 
 type PickedCustomer = Pick<Customer, 'id' | 'customerCode' | 'name' | 'phone'>;
 
@@ -87,10 +87,18 @@ export function EntryModal({
   // New entry: default "paid / received by" to the logged-in partner once partners load.
   useEffect(() => {
     if (open && !entry && v && !v.partnerId) {
-      const mine = myPartner(partners, user?.id);
+      const mine = myPartner(partners, user);
       if (mine) setV((s) => s && { ...s, partnerId: mine.id });
     }
-  }, [open, entry, partners, user?.id, v]);
+  }, [open, entry, partners, user, v]);
+
+  // New income: default the category to "Customer bill" (also after switching Expense → Income).
+  useEffect(() => {
+    if (open && !entry && v?.direction === 'IN' && !v.categoryId) {
+      const bill = categories?.find((c) => c.direction === 'IN' && c.isActive && c.isCustomerBill);
+      if (bill) setV((s) => s && { ...s, categoryId: bill.id });
+    }
+  }, [open, entry, categories, v]);
 
   const options = useMemo(
     () => (categories ?? []).filter((c) => v && c.direction === v.direction && (c.isActive || c.id === entry?.category.id)),
@@ -166,8 +174,8 @@ export function EntryModal({
           />
         )}
 
-        <div className="rounded-lg bg-surface-2 p-4">
-          <p className="text-xs text-muted">Amount</p>
+        <label className="block rounded-lg border border-transparent bg-surface-2 p-4 transition-colors focus-within:border-primary/70">
+          <span className="text-xs text-muted">Amount</span>
           <div className="mt-1 flex items-baseline gap-1">
             <span className={v.direction === 'IN' ? 'shrink-0 text-2xl font-bold whitespace-nowrap text-up' : 'shrink-0 text-2xl font-bold whitespace-nowrap text-down'}>
               {v.direction === 'IN' ? '+' : '−'}৳
@@ -176,52 +184,37 @@ export function EntryModal({
               value={v.amount}
               onChange={(e) => set('amount', e.target.value.replace(/[^\d.]/g, ''))}
               inputMode="decimal"
+              enterKeyHint="done"
               autoFocus={!entry}
               disabled={!!linkedPayment}
               placeholder="0"
-              className="num w-full bg-transparent text-[40px] leading-tight font-bold tracking-tight text-strong outline-none placeholder:text-muted disabled:opacity-70"
+              className="num w-full min-w-0 bg-transparent text-[40px] leading-tight font-bold tracking-tight text-strong outline-none placeholder:text-muted focus-visible:shadow-none disabled:opacity-70"
               aria-label="Amount"
             />
           </div>
-          {errors.amount && <p className="text-xs text-down">{errors.amount}</p>}
+          {errors.amount && <span className="block text-xs text-down">{errors.amount}</span>}
           {linkedPayment && (
-            <p className="mt-1 flex items-center gap-1.5 text-xs text-muted">
+            <span className="mt-1 flex items-center gap-1.5 text-xs text-muted">
               <Lock className="size-3" /> From payment receipt <span className="num text-muted-strong">{linkedPayment.receiptNo}</span> — amount and customer are fixed.
+            </span>
+          )}
+        </label>
+
+        <Field label="Category" required error={errors.categoryId}>
+          {options.length ? (
+            <ChipGroup
+              label="Category"
+              value={v.categoryId}
+              onChange={(id) => set('categoryId', id)}
+              invalid={!!errors.categoryId}
+              options={options.map((c) => ({ value: c.id, label: `${c.name}${c.isActive ? '' : ' (inactive)'}` }))}
+            />
+          ) : (
+            <p className="text-sm text-muted">
+              {categories ? <Link to="/expenses?tab=setup" className="text-accent">Add categories first</Link> : 'Loading…'}
             </p>
           )}
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Category" required error={errors.categoryId}>
-            <Select value={v.categoryId} onChange={(e) => set('categoryId', e.target.value)} invalid={!!errors.categoryId}>
-              <option value="">Choose…</option>
-              {options.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}{c.isActive ? '' : ' (inactive)'}</option>
-              ))}
-            </Select>
-          </Field>
-          <Field
-            label={v.direction === 'IN' ? 'Received by' : 'Paid by'}
-            required
-            error={errors.partnerId}
-            hint={partners && !activePartners.length ? <Link to="/expenses?tab=setup" className="text-accent">Add partners first</Link> : undefined}
-          >
-            <Select value={v.partnerId} onChange={(e) => set('partnerId', e.target.value)} invalid={!!errors.partnerId}>
-              <option value="">Choose partner…</option>
-              {activePartners.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}{p.userId === user?.id ? ' (you)' : ''}</option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Date & time" required error={errors.occurredAt}>
-            <Input type="datetime-local" numeric value={v.occurredAt} onChange={(e) => set('occurredAt', e.target.value)} max={toLocalInput()} />
-          </Field>
-          <Field label="Method">
-            <Select value={v.method} onChange={(e) => set('method', e.target.value as PaymentMethod)}>
-              {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{PAYMENT_METHOD_LABELS[m]}</option>)}
-            </Select>
-          </Field>
-        </div>
+        </Field>
 
         {showCustomer && (
           <Field
@@ -240,6 +233,35 @@ export function EntryModal({
           </Field>
         )}
 
+        <Field label={v.direction === 'IN' ? 'Received by' : 'Paid by'} required error={errors.partnerId}>
+          {activePartners.length ? (
+            <ChipGroup
+              label={v.direction === 'IN' ? 'Received by' : 'Paid by'}
+              value={v.partnerId}
+              onChange={(id) => set('partnerId', id)}
+              invalid={!!errors.partnerId}
+              options={activePartners.map((p) => ({ value: p.id, label: `${p.name}${p.userId === user?.id ? ' (you)' : ''}` }))}
+            />
+          ) : (
+            <p className="text-sm text-muted">
+              {partners ? <Link to="/expenses?tab=setup" className="text-accent">Add partners first</Link> : 'Loading…'}
+            </p>
+          )}
+        </Field>
+
+        <Field label="Method">
+          <ChipGroup
+            label="Method"
+            value={v.method}
+            onChange={(m) => set('method', m)}
+            options={PAYMENT_METHODS.map((m) => ({ value: m, label: PAYMENT_METHOD_LABELS[m] }))}
+          />
+        </Field>
+
+        <Field label="Date & time" required error={errors.occurredAt}>
+          <Input type="datetime-local" numeric value={v.occurredAt} onChange={(e) => set('occurredAt', e.target.value)} max={toLocalInput()} />
+        </Field>
+
         <Field label="Note">
           <Textarea value={v.note} onChange={(e) => set('note', e.target.value)} className="min-h-[64px]" placeholder="What was it for? e.g. 2 boxes of patch cord from Elephant Road" maxLength={1000} />
           <div className="mt-2 flex flex-wrap gap-1.5">
@@ -248,7 +270,7 @@ export function EntryModal({
                 key={n}
                 type="button"
                 onClick={() => set('note', v.note.trim() ? `${v.note.trim()} · ${n}` : n)}
-                className="h-7 rounded-full border border-hairline px-3 text-xs text-muted-strong hover:border-primary/60 hover:text-strong"
+                className="h-8 rounded-full border border-hairline px-3 text-xs text-muted-strong hover:border-primary/60 hover:text-strong sm:h-7"
               >
                 + {n}
               </button>

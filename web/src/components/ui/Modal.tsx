@@ -38,13 +38,15 @@ export function Modal({
       <div className="absolute inset-0 bg-black/60" onClick={onClose} />
       <div
         className={clsx(
-          'relative flex max-h-[92vh] w-full flex-col rounded-t-xl border border-hairline bg-surface shadow-2xl sm:rounded-xl',
+          // Phone: bottom sheet (grab handle, full-width actions, safe-area padding). Desktop: centered dialog.
+          'relative flex max-h-[94dvh] w-full flex-col rounded-t-2xl border border-hairline bg-surface shadow-2xl sm:max-h-[92vh] sm:rounded-xl',
           size === 'sm' && 'sm:max-w-md',
           size === 'md' && 'sm:max-w-lg',
           size === 'lg' && 'sm:max-w-3xl',
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-hairline px-6 py-4">
+        <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-surface-3 sm:hidden" aria-hidden />
+        <div className="flex items-start justify-between gap-4 border-b border-hairline px-4 py-3 sm:px-6 sm:py-4">
           <div>
             <h2 className="text-lg font-semibold text-strong">{title}</h2>
             {subtitle && <p className="mt-0.5 text-[13px] text-muted">{subtitle}</p>}
@@ -53,8 +55,12 @@ export function Modal({
             <X className="size-5" />
           </button>
         </div>
-        <div className="scrollbar-thin overflow-y-auto px-6 py-5">{children}</div>
-        {footer && <div className="flex justify-end gap-3 border-t border-hairline px-6 py-4">{footer}</div>}
+        <div className="scrollbar-thin overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5">{children}</div>
+        {footer && (
+          <div className="flex justify-end gap-3 border-t border-hairline px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] max-sm:[&>*]:h-12 max-sm:[&>*]:flex-1 sm:px-6 sm:py-4">
+            {footer}
+          </div>
+        )}
       </div>
     </div>,
     document.body,
