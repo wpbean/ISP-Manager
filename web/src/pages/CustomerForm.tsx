@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type ChangeEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ChangeEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -28,6 +28,10 @@ type FormValues = Record<keyof CustomerInput, string>;
 
 const ALL_KEYS = Object.keys(customerSchema.shape) as (keyof CustomerInput)[];
 
+/** Defaults for a new (or quick-added, not yet configured) customer's package. */
+const DEFAULT_SPEED = '25';
+const DEFAULT_FEE = '500';
+
 /** "YYYY-MM-DD" + n days, or '' for an empty/invalid date. */
 function plusDays(date: string, n: number): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return '';
@@ -44,6 +48,10 @@ function toForm(c?: Customer): FormValues {
   }
   // The form edits only the number; "Mbps" is a fixed suffix (legacy values like "1 Gbps" stay as-is).
   v.packageSpeed = v.packageSpeed.replace(/^\s*(\d+(?:\.\d+)?)\s*mbps\s*$/i, '$1');
+  if (!c || !v.packageSpeed) {
+    v.packageSpeed = DEFAULT_SPEED;
+    if (!c || !Number(v.monthlyFee)) v.monthlyFee = DEFAULT_FEE;
+  }
   if (!c) {
     v.status = 'ACTIVE';
     v.connectionDate = todayISO();
@@ -81,19 +89,28 @@ export function CustomerFormPage() {
   const { register, handleSubmit, reset, setValue, control, formState } = form;
   const errors = formState.errors as Partial<Record<keyof CustomerInput, { message?: string }>>;
 
+  const prevJoin = useRef<string | null>(null);
   useEffect(() => {
-    if (customer) reset(toForm(customer));
+    if (!customer) return;
+    prevJoin.current = null; // freshly loaded values are not "auto" — only fill an empty expire date
+    reset(toForm(customer));
   }, [customer, reset]);
 
   const [lat, lng, connectionDate] = useWatch({ control, name: ['latitude', 'longitude', 'connectionDate'] });
 
-  // New customers: expire date follows join date + 30 days until edited by hand.
+  // Expire date follows join date + 30 days while it is empty or still the auto value
+  // for the previous join date (i.e. not set by hand). Works for new and edited customers.
   useEffect(() => {
-    if (isEdit || !connectionDate) return;
-    const due = plusDays(connectionDate, BILLING_CYCLE_DAYS);
+    const prev = prevJoin.current;
+    prevJoin.current = connectionDate ?? '';
+    const due = plusDays(connectionDate ?? '', BILLING_CYCLE_DAYS);
     if (!due) return;
-    if (!form.getFieldState('expireDate').isDirty) setValue('expireDate', due);
-  }, [isEdit, connectionDate, form, setValue]);
+    const current = form.getValues('expireDate');
+    const autoForPrev = prev ? plusDays(prev, BILLING_CYCLE_DAYS) : '';
+    if (!current || (prev !== null && current === autoForPrev)) {
+      if (current !== due) setValue('expireDate', due, { shouldDirty: true, shouldValidate: true });
+    }
+  }, [connectionDate, form, setValue]);
 
   const onSubmit = handleSubmit(async (values) => {
     const speed = values.packageSpeed.trim();
