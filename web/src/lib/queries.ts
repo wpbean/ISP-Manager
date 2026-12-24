@@ -57,8 +57,9 @@ export const useDashboard = () =>
   });
 
 // ---- Customers -------------------------------------------------------------
-export const useCustomers = (params: Partial<CustomerListQuery>) =>
+export const useCustomers = (params: Partial<CustomerListQuery>, enabled = true) =>
   useQuery({
+    enabled,
     queryKey: ['customers', params],
     queryFn: async () => (await api.get<Paginated<Customer>>('/customers', { params: clean(params) })).data,
     placeholderData: keepPreviousData,

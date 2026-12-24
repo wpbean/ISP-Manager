@@ -53,7 +53,7 @@ export function MapPicker({
 
   return (
     <div className="space-y-3">
-      <div className="relative h-72 overflow-hidden rounded-lg border border-hairline">
+      <div className="relative isolate h-72 overflow-hidden rounded-lg border border-hairline">
         <MapContainer center={pos ?? DEFAULT_CENTER} zoom={pos ? 16 : 12} className="h-full w-full" scrollWheelZoom>
           <MapTiles />
           <ClickHandler onPick={pick} />

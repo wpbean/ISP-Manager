@@ -367,7 +367,7 @@ export function CustomerDetailPage() {
           >
             {c.latitude != null && c.longitude != null ? (
               <>
-                <div className="h-56 overflow-hidden rounded-lg">
+                <div className="isolate h-56 overflow-hidden rounded-lg">
                   <MapContainer center={[c.latitude, c.longitude]} zoom={16} className="h-full w-full" scrollWheelZoom={false}>
                     <MapTiles />
                     <CircleMarker center={[c.latitude, c.longitude]} radius={9} pathOptions={{ color: '#181a20', weight: 2, fillColor: '#FCD535', fillOpacity: 1 }} />

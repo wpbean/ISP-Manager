@@ -1,6 +1,6 @@
 import { forwardRef, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { clsx } from 'clsx';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, X } from 'lucide-react';
 
 const control =
   'w-full rounded-md border border-hairline bg-input text-strong placeholder:text-muted transition-colors focus:border-primary/70 focus:outline-none focus:ring-2 focus:ring-info/40 disabled:opacity-60';
@@ -53,12 +53,15 @@ interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   leading?: ReactNode;
   trailing?: ReactNode;
   numeric?: boolean;
+  /** Shows an X button while the input has a value (search boxes). Use with a controlled `value`. */
+  onClear?: () => void;
 }
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
-  { className, invalid, leading, trailing, numeric, ...rest },
+  { className, invalid, leading, trailing, numeric, onClear, ...rest },
   ref,
 ) {
+  const clearable = !!onClear && !!rest.value;
   return (
     <div className="relative">
       {leading && (
@@ -70,14 +73,29 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
           control,
           'h-10 px-4',
           leading && 'pl-10',
-          trailing && 'pr-12',
+          (trailing || onClear) && 'pr-12',
           numeric && 'num',
           invalid && 'border-down/70',
           className,
         )}
         {...rest}
       />
-      {trailing && (
+      {clearable && (
+        <button
+          type="button"
+          aria-label="Clear search"
+          title="Clear"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            onClear();
+            e.currentTarget.parentElement?.querySelector('input')?.focus();
+          }}
+          className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-md text-muted transition-colors hover:text-strong"
+        >
+          <X className="size-4" />
+        </button>
+      )}
+      {trailing && !clearable && (
         <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted">
           {trailing}
         </span>

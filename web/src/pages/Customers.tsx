@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronRight, Download, ListPlus, PencilLine, Plus, Search, Upload, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -50,6 +50,12 @@ export function CustomersPage() {
   const page = Number(params.get('page') ?? 1);
   const sort = (params.get('sort') ?? 'createdAt') as CustomerListQuery['sort'];
 
+  // A header search lands here as ?q=…, possibly while this page is already open.
+  const urlQ = params.get('q');
+  useEffect(() => {
+    if (urlQ) setSearch(urlQ);
+  }, [urlQ]);
+
   const update = (patch: Record<string, string | number | undefined>) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(patch)) {
@@ -58,6 +64,12 @@ export function CustomersPage() {
     }
     if (!('page' in patch)) next.delete('page');
     setParams(next, { replace: true });
+  };
+
+  const changeSearch = (value: string) => {
+    setSearch(value);
+    // The box is now the source of truth; dropping ?q lets the same header search apply again.
+    if (page !== 1 || urlQ) update({ q: undefined });
   };
 
   const query: Partial<CustomerListQuery> = {
@@ -158,10 +170,8 @@ export function CustomersPage() {
               placeholder="Search name, phone, code, RADIUS ID, PPPoE, ONU serial, address…"
               leading={<Search className="size-4" />}
               value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                if (page !== 1) update({ page: undefined });
-              }}
+              onChange={(e) => changeSearch(e.target.value)}
+              onClear={() => changeSearch('')}
             />
           </div>
           <div className="grid grid-cols-2 gap-3 md:flex">

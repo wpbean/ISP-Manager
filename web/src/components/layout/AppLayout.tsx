@@ -9,6 +9,7 @@ import {
   Moon,
   Network,
   Plus,
+  Search,
   Settings,
   ShieldCheck,
   Sun,
@@ -21,6 +22,7 @@ import { useAuth } from '@/lib/auth';
 import { useTheme } from '@/lib/theme';
 import { Avatar, Button, IconButton } from '@/components/ui';
 import { Logo } from './Logo';
+import { HeaderSearch } from './HeaderSearch';
 import { HeaderSlotContext } from './HeaderActions';
 
 const NAV: { to: string; label: string; icon: typeof Users; perm?: Permission; end?: boolean }[] = [
@@ -93,12 +95,16 @@ export function AppLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [drawer, setDrawer] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [slotEl, setSlotEl] = useState<HTMLDivElement | null>(null);
   const [slotClaims, setSlotClaims] = useState(0);
   const claim = useCallback((delta: 1 | -1) => setSlotClaims((n) => n + delta), []);
   const headerSlot = useMemo(() => ({ el: slotEl, claim }), [slotEl, claim]);
 
-  useEffect(() => setDrawer(false), [location.pathname]);
+  useEffect(() => {
+    setDrawer(false);
+    setSearchOpen(false);
+  }, [location.pathname]);
 
   return (
     <div className="flex min-h-full">
@@ -143,7 +149,26 @@ export function AppLayout() {
           <div className="lg:hidden">
             <Logo compact />
           </div>
+          {can('customers:read') && (
+            <div className="hidden min-w-0 max-w-md flex-1 lg:block">
+              <HeaderSearch />
+            </div>
+          )}
+          {/* Below lg the search opens over the whole top bar */}
+          {searchOpen && (
+            <div className="absolute inset-0 z-10 flex items-center gap-2 bg-canvas px-4 md:px-8 lg:hidden">
+              <HeaderSearch autoFocus onDone={() => setSearchOpen(false)} />
+              <Button size="sm" variant="ghost" onClick={() => setSearchOpen(false)}>
+                Cancel
+              </Button>
+            </div>
+          )}
           <div className="ml-auto flex items-center gap-2">
+            {can('customers:read') && (
+              <IconButton label="Search customers" className="lg:hidden" onClick={() => setSearchOpen(true)}>
+                <Search className="size-[18px]" />
+              </IconButton>
+            )}
             <IconButton label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} onClick={toggle}>
               {theme === 'dark' ? <Sun className="size-[18px]" /> : <Moon className="size-[18px]" />}
             </IconButton>
