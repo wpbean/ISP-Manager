@@ -218,3 +218,10 @@ export const EXPIRING_SOON_DAYS = 7;
 
 /** One billing month = this many days. A renewal of N months extends expiry by N × 30 days. */
 export const BILLING_CYCLE_DAYS = 30;
+
+// ---- Mobile clients -------------------------------------------------------
+/** A phone stays logged in until it has not been used for this many days (or is logged out remotely). */
+export const DEVICE_SESSION_IDLE_DAYS = 60;
+
+/** Send a UUID in this header on POSTs: retrying with the same key never creates the record twice. */
+export const IDEMPOTENCY_HEADER = 'Idempotency-Key';

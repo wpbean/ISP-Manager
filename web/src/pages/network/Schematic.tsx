@@ -25,7 +25,7 @@ import { clsx } from 'clsx';
 import { Box, ChevronDown, ChevronRight, MapPin, Plus, Server, Split } from 'lucide-react';
 import { fiberColorFor, ponLabel, type FiberCustomer, type FiberNetwork, type FiberNode, type FiberNodeType } from '@isp/shared';
 import { useTheme } from '@/lib/theme';
-import { coreTag, fiberHex, fmtLength, fmtMarks, nodePos, outputPorts, type NetIndex } from '@/lib/fiber';
+import { coreTag, fiberHex, fmtLength, fmtMarks, nodePos, outputPorts, type NetIndex } from '@isp/shared';
 import { STATUS_COLORS } from '@/components/MapTiles';
 import { TOUCH_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { DND_TYPE, type Selection } from './types';

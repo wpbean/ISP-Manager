@@ -4,12 +4,14 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import { env } from './lib/env';
 import { authenticate } from './middleware/auth';
+import { idempotency } from './middleware/idempotency';
 import { errorHandler, notFoundHandler } from './middleware/error';
 import { authRouter } from './routes/auth';
 import { usersRouter } from './routes/users';
 import { customersRouter } from './routes/customers';
 import { paymentsRouter } from './routes/payments';
 import { dashboardRouter } from './routes/dashboard';
+import { syncRouter } from './routes/sync';
 import { networkRouter } from './routes/network';
 import { ledgerRouter } from './routes/ledger';
 
@@ -32,11 +34,13 @@ export function createApp() {
   const v1 = Router();
   v1.use('/auth', authRouter);
   v1.use(authenticate); // everything below requires a valid token
+  v1.use(idempotency);
   v1.use('/users', usersRouter);
   v1.use('/customers', customersRouter);
   v1.use('/payments', paymentsRouter);
   v1.use('/dashboard', dashboardRouter);
   v1.use('/network', networkRouter);
+  v1.use('/sync', syncRouter);
   v1.use('/ledger', ledgerRouter);
   app.use('/api/v1', v1);
 

@@ -27,6 +27,18 @@ export interface AuthResponse {
   user: User;
 }
 
+/** A phone logged in with the mobile app — GET /auth/sessions. */
+export interface DeviceSession {
+  id: string;
+  name: string;
+  platform: string | null;
+  appVersion: string | null;
+  createdAt: string;
+  lastUsedAt: string;
+  /** The session making this request. */
+  current: boolean;
+}
+
 export interface Customer {
   id: string;
   customerCode: string;
@@ -204,6 +216,13 @@ export interface FiberNetwork {
   nodes: FiberNode[];
   links: FiberLink[];
   customers: FiberCustomer[];
+}
+
+/** Everything the mobile app keeps for offline viewing — GET /sync (ETag / 304). NID is left out on purpose. */
+export interface SyncSnapshot {
+  customers: Omit<Customer, 'nid'>[];
+  /** Null when the user's role has no `network:read`. */
+  network: FiberNetwork | null;
 }
 
 // ---- Business ledger (income / expenses) & partners -----------------------------

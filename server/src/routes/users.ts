@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { userCreateSchema, userUpdateSchema } from '@isp/shared';
 import { prisma } from '../lib/prisma';
 import { badRequest } from '../lib/http';
+import { revokeSessions } from '../services/sessions';
 import { serializeUser } from '../lib/serialize';
 import { requirePermission } from '../middleware/auth';
 
@@ -32,6 +33,8 @@ usersRouter.patch('/:id', async (req, res) => {
     where: { id: String(req.params.id) },
     data: { ...data, ...(password ? { passwordHash: await bcrypt.hash(password, 10) } : {}) },
   });
+  // Password reset or deactivation logs out the person's phones (e.g. a lost one).
+  if (password || data.isActive === false) await revokeSessions(user.id, isSelf ? req.sessionId : undefined);
   res.json({ data: serializeUser(user) });
 });
 

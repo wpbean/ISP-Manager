@@ -238,9 +238,9 @@ async function seedFiberNetwork() {
       { fromNodeId: olt.id, fromPort: 3, toNodeId: tj1.id, toPort: 2, cableCode: 'CBL-101', coreCount: 12, tubeColor: 'Blue', coreNumber: 2, coreColor: 'Orange', length: meters(P.olt, P.tj1) },
       { fromNodeId: olt.id, fromPort: 2, toNodeId: tj2.id, toPort: 1, cableCode: 'CBL-102', coreCount: 12, tubeColor: 'Blue', coreNumber: 2, coreColor: 'Orange', length: meters(P.olt, P.tj2) },
       // PON 3 continues from TJ-MIR-01 position 2 to TJ-MIR-02 position 2.
-      { fromNodeId: tj1.id, fromPort: 2, toNodeId: tj2.id, toPort: 2, cableCode: 'CBL-103', coreCount: 4, tubeColor: 'Blue', coreNumber: 1, coreColor: 'Blue', length: meters(P.tj1, P.tj2) },
-      { fromNodeId: tj1.id, fromPort: 1, toNodeId: sp1.id, coreNumber: 1, coreColor: 'Blue', length: 2, notes: 'Patch inside box' },
-      { fromNodeId: tj2.id, fromPort: 1, toNodeId: sp2.id, coreNumber: 2, coreColor: 'Orange', length: 2, notes: 'Patch inside box' },
+      { fromNodeId: tj1.id, fromPort: 2, spliceIn: 2, toNodeId: tj2.id, toPort: 2, cableCode: 'CBL-103', coreCount: 4, tubeColor: 'Blue', coreNumber: 1, coreColor: 'Blue', length: meters(P.tj1, P.tj2) },
+      { fromNodeId: tj1.id, fromPort: 1, spliceIn: 1, toNodeId: sp1.id, coreNumber: 1, coreColor: 'Blue', length: 2, notes: 'Patch inside box' },
+      { fromNodeId: tj2.id, fromPort: 1, spliceIn: 1, toNodeId: sp2.id, coreNumber: 2, coreColor: 'Orange', length: 2, notes: 'Patch inside box' },
       { fromNodeId: sp2.id, fromPort: 8, toNodeId: sp3.id, cableCode: 'CBL-201', coreCount: 2, coreNumber: 1, coreColor: 'Black', length: meters(P.tj2, P.sp3) },
     ],
   });

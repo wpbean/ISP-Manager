@@ -1,8 +1,10 @@
 # ISP Manager — guide for AI assistants
 
 Customer management system for an internet service provider (fiber / GPON). A Node REST API
-serves the React web app now and a **React Native Android app later**, so the API must stay
-client-agnostic (JSON, Bearer JWT, no cookies, no server-rendered HTML).
+serves the React web app and an **Expo (React Native) Android app** kept in a separate project, so the API must
+stay client-agnostic (JSON, Bearer JWT, no cookies, no server-rendered HTML). Guide for that project:
+`docs/ANDROID_APP.md` — update it when the API changes. Installed phones update late: **only add** to the API
+(never rename / remove fields or endpoints, or make optional input required) without planning for old app versions.
 
 ## Repo layout (npm workspaces)
 
@@ -10,7 +12,8 @@ client-agnostic (JSON, Bearer JWT, no cookies, no server-rendered HTML).
 shared/   @isp/shared — zod schemas, roles/permissions, constants, API response types.
           TS source consumed directly (no build). Single source of truth for validation:
           the server parses with these schemas and the web forms use them via zodResolver.
-          The React Native app should import this package too.
+          The Android app copies `shared/src`, so keep it free of DOM / Node APIs and of dependencies other than zod.
+          Pure fiber-graph helpers (`indexNetwork`, `traceUpstream`, `insertBend`…) live in `shared/src/fiber.ts`.
 server/   @isp/server — Express 5 + TypeScript + Prisma 6 (PostgreSQL). Runs with tsx in dev,
           bundled by tsup (bundles @isp/shared) for prod.
 web/      @isp/web — React 19 + Vite 6 + Tailwind CSS v4 + TanStack Query 5 + react-hook-form
@@ -65,6 +68,10 @@ Demo logins (after seed): `admin@isp.local / admin12345`; `manager@`, `tech@`, `
 - Customer ↔ splitter port: `Customer.fiberNodeId` + `splitterPort` (unique together). After every network change
   `resyncCustomers()` traces upstream (through TJ boxes by splice: out core ← In `spliceIn`) and overwrites the customer's `oltName`, `ponPort`, `splitterName`, `splitterRatio`,
   `boxName`, `coreColor` (port N → TIA-598 color `fiberColorFor(N)`) — never clears them with nulls.
+- **DeviceSession**: a phone logged in with the Android app (`POST /auth/login` with `device`). Its JWT has a `sid` and no
+  expiry; the row decides (deleted = logged out at once, unused for `DEVICE_SESSION_IDLE_DAYS` = expired). Password change /
+  reset or deactivation deletes the user's sessions. Web logins have no session (`JWT_EXPIRES_IN`).
+- **IdempotencyKey**: stored answer of a POST sent with an `Idempotency-Key` header (`middleware/idempotency.ts`), 24 h.
 - "Expired" is **derived** (`expireDate < today`), not a status value.
 - **Business ledger** (nav "Expenses", `/expenses`, `web/src/pages/ledger`): **Partner** (name, `sharePercent` = weight,
   all 0 → equal split; optional `userId` staff link pre-selects them), **LedgerCategory** (`IN | OUT`; `isCustomerBill`
@@ -95,7 +102,9 @@ Currency is BDT (৳); business timezone `Asia/Dhaka` decides "today" and month 
 
 | Method & path | Permission |
 |---|---|
-| `POST /auth/login` → `{ token, user }`; `GET /auth/me`; `POST /auth/change-password` | public / any |
+| `POST /auth/login` `{email, password, device?}` → `{ token, user }`; `GET /auth/me`; `POST /auth/change-password` | public / any |
+| `POST /auth/logout`, `GET /auth/sessions`, `DELETE /auth/sessions/:id` (own phones) | any |
+| `GET /sync` → `{ customers (without nid), network \| null }`, `ETag` / 304 — offline snapshot for the Android app | `customers:read` (`network` needs `network:read`) |
 | `GET /dashboard/stats` | `dashboard:read` |
 | `GET /customers?q&status&expiry=expired\|expiring\|valid&area&page&pageSize&sort&order` → `{ data, meta }` | `customers:read` |
 | `GET /customers/map`, `GET /customers/areas`, `GET /customers/:id` | `customers:read` |
@@ -117,7 +126,7 @@ Currency is BDT (৳); business timezone `Asia/Dhaka` decides "today" and month 
 | `GET/POST/PATCH/DELETE /users` | `users:manage` |
 
 Errors are always `{ error: { message, code, details? } }` with proper HTTP status
-(400 `VALIDATION_ERROR`, 401, 403 `FORBIDDEN`, 404, 409 `DUPLICATE`). Date-only fields travel as
+(400 `VALIDATION_ERROR`, 401, 403 `FORBIDDEN`, 404, 409 `DUPLICATE`, 429 `RATE_LIMITED`). Date-only fields travel as
 `"YYYY-MM-DD"`; timestamps as ISO strings; money as numbers. Health check: `GET /api/health`.
 
 ## Conventions
@@ -178,7 +187,7 @@ Fiber color hex / port colors live in `@isp/shared` (`FIBER_HEX`, `fiberColorFor
 
 ## Planned / not yet built
 
-- React Native Android app consuming this API (reuse `@isp/shared` types & schemas).
+- Android app: offline editing, photos of boxes / customers, payments and ledger screens (v1 is customers + network map).
 - RADIUS (FreeRADIUS `radcheck`/`radusergroup`) or MikroTik PPPoE sync and auto-suspend on expiry.
 - Packages table (currently free text per customer), SMS reminders, refresh tokens, audit log.
 - Ledger: partner-to-partner transfers between settlements, attachments (bill photos), opening balances.

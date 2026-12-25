@@ -41,7 +41,7 @@ import {
   type FiberNodeType,
 } from '@isp/shared';
 import { errorMessage } from '@/lib/api';
-import { parseLatLng } from '@/lib/coords';
+import { parseLatLng } from '@isp/shared';
 import {
   useAssignPort,
   useCreateLink,
@@ -73,7 +73,7 @@ import {
   spliceInLabel,
   type LatLng,
   type NetIndex,
-} from '@/lib/fiber';
+} from '@isp/shared';
 import { CustomerPickerModal } from '@/components/CustomerPickerModal';
 import { Badge, Button, ConfirmDialog, Field, IconButton, Input, Modal, Select, StatusBadge, Textarea } from '@/components/ui';
 import type { LinkDraft } from './Schematic';

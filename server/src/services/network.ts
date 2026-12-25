@@ -47,8 +47,8 @@ const customerSelect = {
 export async function loadNetwork(): Promise<FiberNetwork> {
   const [nodes, links, customers] = await Promise.all([
     prisma.fiberNode.findMany({ orderBy: [{ type: 'asc' }, { name: 'asc' }] }),
-    prisma.fiberLink.findMany({ orderBy: { createdAt: 'asc' } }),
-    prisma.customer.findMany({ where: { fiberNodeId: { not: null } }, select: customerSelect }),
+    prisma.fiberLink.findMany({ orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
+    prisma.customer.findMany({ where: { fiberNodeId: { not: null } }, select: customerSelect, orderBy: { seq: 'asc' } }),
   ]);
   return {
     nodes: nodes.map(serializeNode),

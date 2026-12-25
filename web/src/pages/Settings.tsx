@@ -1,12 +1,72 @@
+import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { KeyRound, Moon, Palette, Sun, User } from 'lucide-react';
+import { KeyRound, Moon, Palette, Smartphone, Sun, User } from 'lucide-react';
 import { toast } from 'sonner';
-import { changePasswordSchema, ROLE_LABELS } from '@isp/shared';
+import { changePasswordSchema, ROLE_LABELS, type DeviceSession } from '@isp/shared';
 import { useAuth } from '@/lib/auth';
 import { useTheme } from '@/lib/theme';
 import { api, errorMessage } from '@/lib/api';
-import { Button, Card, CardHeader, DataItem, Field, Input, PageHeader } from '@/components/ui';
+import { useDeviceSessions, useRevokeSession } from '@/lib/queries';
+import { fmtDateTime } from '@/lib/format';
+import { Button, Card, CardHeader, ConfirmDialog, DataItem, Field, Input, PageHeader } from '@/components/ui';
+
+/** Phones logged in with the Android app; a lost one can be logged out here. */
+function PhonesCard() {
+  const { data, error } = useDeviceSessions();
+  const revoke = useRevokeSession();
+  const [target, setTarget] = useState<DeviceSession | null>(null);
+
+  const onConfirm = async () => {
+    if (!target) return;
+    try {
+      await revoke.mutateAsync(target.id);
+      toast.success(`${target.name} logged out`);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+    setTarget(null);
+  };
+
+  return (
+    <Card>
+      <CardHeader title="Signed-in phones" subtitle="Phones using your account in the Android app." icon={<Smartphone className="size-[18px]" />} />
+      <div className="px-6 pb-6">
+        {error ? (
+          <p className="text-sm text-down">{errorMessage(error)}</p>
+        ) : !data ? (
+          <p className="text-sm text-muted">Loading…</p>
+        ) : data.length === 0 ? (
+          <p className="text-sm text-muted">No phone is signed in.</p>
+        ) : (
+          <ul className="divide-y divide-hairline">
+            {data.map((s) => (
+              <li key={s.id} className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-strong">{s.name}</p>
+                  <p className="text-[13px] text-muted">
+                    Last used <span className="num">{fmtDateTime(s.lastUsedAt)}</span>
+                  </p>
+                </div>
+                <Button variant="secondary" onClick={() => setTarget(s)}>Log out</Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <ConfirmDialog
+        open={!!target}
+        onClose={() => setTarget(null)}
+        onConfirm={() => void onConfirm()}
+        title="Log out this phone?"
+        message={`${target?.name ?? ''} will need the email and password to sign in again.`}
+        confirmLabel="Log out"
+        danger
+        loading={revoke.isPending}
+      />
+    </Card>
+  );
+}
 
 export function SettingsPage() {
   const { user } = useAuth();
@@ -57,6 +117,7 @@ export function SettingsPage() {
           </div>
         </form>
       </Card>
+      <PhonesCard />
     </div>
   );
 }

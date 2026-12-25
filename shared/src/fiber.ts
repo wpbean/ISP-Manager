@@ -1,14 +1,7 @@
-import {
-  DEFAULT_BOX_PORTS,
-  cableKey,
-  FIBER_HEX,
-  ponLabel,
-  splitterOutputs,
-  type FiberCustomer,
-  type FiberLink,
-  type FiberNetwork,
-  type FiberNode,
-} from '@isp/shared';
+import { DEFAULT_BOX_PORTS, cableKey, FIBER_HEX, ponLabel, splitterOutputs } from './constants';
+import type { FiberCustomer, FiberLink, FiberNetwork, FiberNode } from './types';
+
+/** Pure helpers over the fiber network graph, used by the web app and the Android app. */
 
 export type LatLng = [number, number];
 
@@ -178,4 +171,42 @@ export function spliceInLabel(ix: NetIndex, box: FiberNode, pos: number): string
   const l = ix.inBySlot.get(`${box.id}:${pos}`);
   const src = l ? ix.nodes.get(l.fromNodeId) : undefined;
   return l ? `In ${pos} · ← ${src?.name ?? '?'} ${coreTag(l)}${l.coreColor ? ` ${l.coreColor}` : ''}` : `In ${pos} · no core yet`;
+}
+
+/** Insert `p` into the bend list where it lengthens the route least (A → bends → B). */
+export function insertBend(a: LatLng, b: LatLng, points: LatLng[], p: LatLng): LatLng[] {
+  const full = [a, ...points, b];
+  let best = 0;
+  let bestCost = Infinity;
+  for (let i = 0; i < full.length - 1; i++) {
+    const cost = distanceM(full[i]!, p) + distanceM(p, full[i + 1]!) - distanceM(full[i]!, full[i + 1]!);
+    if (cost < bestCost) {
+      bestCost = cost;
+      best = i;
+    }
+  }
+  return [...points.slice(0, best), p, ...points.slice(best)];
+}
+
+/**
+ * Cores from `nodeId` (a splitter or OLT) up to the OLT, nearest first. Inside a TJ box it follows the
+ * splice (out core ← In `spliceIn`), like the server's resyncCustomers(). `olt` is null when the path is
+ * broken — a missing cable or an unspliced core; the last step's `from` is then where it stops.
+ */
+export function traceUpstream(ix: NetIndex, nodeId: string): { steps: { link: FiberLink; from: FiberNode }[]; olt: FiberNode | null } {
+  const steps: { link: FiberLink; from: FiberNode }[] = [];
+  const start = ix.nodes.get(nodeId);
+  if (start?.type === 'OLT') return { steps, olt: start };
+  const seen = new Set<string>();
+  let link = ix.into.get(nodeId)?.[0];
+  while (link && !seen.has(link.id)) {
+    seen.add(link.id);
+    const from = ix.nodes.get(link.fromNodeId);
+    if (!from) break;
+    steps.push({ link, from });
+    if (from.type === 'OLT') return { steps, olt: from };
+    if (from.type === 'TJ_BOX') link = link.spliceIn != null ? ix.inBySlot.get(`${from.id}:${link.spliceIn}`) : undefined;
+    else link = ix.into.get(from.id)?.[0];
+  }
+  return { steps, olt: null };
 }

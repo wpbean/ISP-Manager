@@ -8,6 +8,7 @@ import type {
   CustomerListQuery,
   CustomerStatus,
   DashboardStats,
+  DeviceSession,
   FiberAssignInput,
   FiberLink,
   FiberInsertBoxInput,
@@ -48,6 +49,21 @@ import { record as recordNetworkChange, tracked } from './networkHistory';
 
 const clean = (o: object) =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== '' && v !== undefined && v !== null));
+
+// ---- Signed-in phones (mobile app) -------------------------------------------
+export const useDeviceSessions = () =>
+  useQuery({
+    queryKey: ['sessions'],
+    queryFn: async () => (await api.get<{ data: DeviceSession[] }>('/auth/sessions')).data.data,
+  });
+
+export function useRevokeSession() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => api.delete(`/auth/sessions/${id}`),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['sessions'] }),
+  });
+}
 
 // ---- Dashboard -------------------------------------------------------------
 export const useDashboard = () =>

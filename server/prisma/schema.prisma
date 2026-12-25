@@ -58,6 +58,38 @@ model User {
   partner          Partner?
   ledgerEntries    LedgerEntry[] @relation("LedgerEntryCreatedBy")
   settlements      Settlement[]  @relation("SettlementCreatedBy")
+  deviceSessions   DeviceSession[]
+  idempotencyKeys  IdempotencyKey[]
+}
+
+/// A phone logged in with the mobile app. Its JWT carries this id (`sid`); deleting the row logs it out.
+model DeviceSession {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  platform   String?
+  appVersion String?
+  createdAt  DateTime @default(now())
+  lastUsedAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+/// Answer of a POST sent with an Idempotency-Key, replayed when the client retries (kept 24 h).
+model IdempotencyKey {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  key         String
+  requestHash String
+  /// Null while the first request is still running.
+  status      Int?
+  body        String?
+  createdAt   DateTime @default(now())
+
+  @@unique([userId, key])
+  @@index([createdAt])
 }
 
 model Customer {

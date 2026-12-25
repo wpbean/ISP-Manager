@@ -56,6 +56,14 @@ const optPhone = z.preprocess(
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
   password: z.string().min(1, 'Password is required'),
+  /** Sent by the mobile app only: creates a device session (long-lived token that can be revoked). */
+  device: z
+    .object({
+      name: z.string().trim().min(1).max(100),
+      platform: optStr(30),
+      appVersion: optStr(30),
+    })
+    .optional(),
 });
 export type LoginInput = z.infer<typeof loginSchema>;
 

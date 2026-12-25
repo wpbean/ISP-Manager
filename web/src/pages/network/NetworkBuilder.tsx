@@ -9,7 +9,7 @@ import { useAuth } from '@/lib/auth';
 import { errorMessage } from '@/lib/api';
 import { redoNetwork, undoNetwork, useNetworkHistory } from '@/lib/networkHistory';
 import { useCreateNode, useNetwork, useSavePositions, useUpdateLink, useUpdateNode } from '@/lib/queries';
-import { distanceM, fmtLength, indexNetwork, nextName, nodePos, polylineM, type LatLng } from '@/lib/fiber';
+import { distanceM, fmtLength, indexNetwork, nextName, nodePos, polylineM, type LatLng } from '@isp/shared';
 import { Button, Card, EmptyState, PageLoader } from '@/components/ui';
 import { autoLayout, displayHeight, nestBox, Schematic, type LinkDraft, type SchematicApi } from './Schematic';
 import { currentPosition, NetworkMap } from './NetworkMap';

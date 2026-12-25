@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { LocateFixed } from 'lucide-react';
 import { cableKey, fiberColorFor, type FiberLink, type FiberNetwork, type FiberNode, type FiberNodeType } from '@isp/shared';
 import { useTheme } from '@/lib/theme';
-import { distanceM, fiberHex, fmtLength, fmtMarks, nodePos, type LatLng, type NetIndex } from '@/lib/fiber';
+import { distanceM, fiberHex, fmtLength, fmtMarks, insertBend, nodePos, type LatLng, type NetIndex } from '@isp/shared';
 import { DEFAULT_CENTER, MapTiles, STATUS_COLORS } from '@/components/MapTiles';
 import { useMediaQuery, TOUCH_QUERY } from '@/lib/useMediaQuery';
 import { DND_TYPE, type Selection } from './types';
@@ -77,21 +77,6 @@ const round6 = (n: number) => Number(n.toFixed(6));
 /** Route editor handles: bend points (solid, draggable) and segment midpoints (hollow, drag or tap to add a bend). */
 const vertexIcon = L.divIcon({ className: '', html: '<div class="route-vertex"></div>', iconSize: [22, 22], iconAnchor: [11, 11] });
 const midIcon = L.divIcon({ className: '', html: '<div class="route-mid"></div>', iconSize: [20, 20], iconAnchor: [10, 10] });
-
-/** Insert `p` into the bend list where it lengthens the route least (A → bends → B). */
-export function insertBend(a: LatLng, b: LatLng, points: LatLng[], p: LatLng): LatLng[] {
-  const full = [a, ...points, b];
-  let best = 0;
-  let bestCost = Infinity;
-  for (let i = 0; i < full.length - 1; i++) {
-    const cost = distanceM(full[i]!, p) + distanceM(p, full[i + 1]!) - distanceM(full[i]!, full[i + 1]!);
-    if (cost < bestCost) {
-      bestCost = cost;
-      best = i;
-    }
-  }
-  return [...points.slice(0, best), p, ...points.slice(best)];
-}
 
 interface Props {
   net: FiberNetwork;

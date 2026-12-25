@@ -31,7 +31,7 @@ import { onuOpticalUrl } from '@/lib/olt';
 import { radiusClientUrl } from '@/lib/radius';
 import { PaymentModal } from '@/components/PaymentModal';
 import { MapTiles } from '@/components/MapTiles';
-import { fiberHex } from '@/lib/fiber';
+import { fiberHex } from '@isp/shared';
 import {
   Avatar,
   Badge,
