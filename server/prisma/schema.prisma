@@ -163,6 +163,7 @@ model Customer {
   createdBy     User?         @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   payments      Payment[]
   ledgerEntries LedgerEntry[]
+  onu           OltOnu?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -379,4 +380,77 @@ model Settlement {
   createdById String?
   createdBy   User?    @relation("SettlementCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   createdAt   DateTime @default(now())
+}
+
+/// An OLT polled over SNMP (read only). Independent of the OLT nodes on the fiber map.
+model Olt {
+  id              String  @id @default(cuid())
+  name            String  @unique
+  /// OLT_VENDORS in @isp/shared: which table layouts are tried first.
+  vendor          String  @default("AUTO")
+  host            String
+  snmpPort        Int     @default(161)
+  snmpVersion     String  @default("2c")
+  /// Never returned by the API.
+  community       String
+  /// Minutes between automatic syncs, 0 = manual only.
+  syncIntervalMin Int     @default(15)
+  updateCustomers Boolean @default(true)
+  notes           String?
+
+  detected      String?
+  sysName       String?
+  sysDescr      String?
+  sysObjectId   String?
+  uptime        Int?
+  lastAttemptAt DateTime?
+  lastSyncAt    DateTime?
+  lastError     String?
+  lastWarning   String?
+
+  onus OltOnu[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// An ONU as last reported by its OLT.
+model OltOnu {
+  id    String @id @default(cuid())
+  oltId String
+  olt   Olt    @relation(fields: [oltId], references: [id], onDelete: Cascade)
+  /// Table layout + SNMP row index: identifies the ONU's slot on the OLT between syncs.
+  key   String
+
+  ponNo       Int?
+  onuNo       Int?
+  position    String
+  serial      String?
+  mac         String?
+  name        String?
+  vendor      String?
+  model       String?
+  hwVersion   String?
+  swVersion   String?
+  status      String  @default("UNKNOWN")
+  downReason  String?
+  rxPower     Float?
+  txPower     Float?
+  oltRxPower  Float?
+  temperature Float?
+  voltage     Float?
+  distance    Int?
+  lastUp      String?
+  lastDown    String?
+  present     Boolean @default(true)
+
+  customerId String?   @unique
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  /// Linked / unlinked by hand: automatic matching leaves it alone.
+  linkLocked Boolean   @default(false)
+
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+
+  @@unique([oltId, key])
 }

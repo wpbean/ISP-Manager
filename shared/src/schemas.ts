@@ -4,8 +4,10 @@ import {
   CUSTOMER_STATUSES,
   FIBER_NODE_TYPES,
   LEDGER_DIRECTIONS,
+  OLT_VENDORS,
   PAYMENT_METHODS,
   ROLES,
+  SNMP_VERSIONS,
 } from './constants';
 
 // Helpers: forms send "" for empty inputs — normalise to null.
@@ -423,3 +425,53 @@ export const settlementCreateSchema = z.object({
   note: optStr(1000),
 });
 export type SettlementCreateInput = z.input<typeof settlementCreateSchema>;
+
+// ---- OLT monitoring (SNMP) ----------------------------------------------------
+const oltBase = z.object({
+  name: z.string().trim().min(1, 'Name is required').max(100),
+  vendor: z.enum(OLT_VENDORS),
+  host: z
+    .string()
+    .trim()
+    .min(1, 'IP address is required')
+    .max(253)
+    .regex(/^[A-Za-z0-9.:-]+$/, 'Enter only the IP address or host name (no http://, port or path)'),
+  snmpPort: z.coerce.number({ error: 'Must be a number' }).int().min(1).max(65535),
+  snmpVersion: z.enum(SNMP_VERSIONS),
+  community: z.string().min(1, 'SNMP community is required').max(128),
+  /** Minutes between automatic syncs, 0 = only when "Sync now" is pressed. */
+  syncIntervalMin: z.coerce.number({ error: 'Must be a number' }).int().min(0).max(1440),
+  /** Write signal levels (and still empty ONU fields) to the linked customers after each sync. */
+  updateCustomers: z.boolean(),
+  notes: optStr(2000),
+});
+
+export const oltCreateSchema = oltBase.extend({
+  vendor: z.enum(OLT_VENDORS).default('AUTO'),
+  snmpPort: oltBase.shape.snmpPort.default(161),
+  snmpVersion: z.enum(SNMP_VERSIONS).default('2c'),
+  syncIntervalMin: oltBase.shape.syncIntervalMin.default(15),
+  updateCustomers: z.boolean().default(true),
+});
+export type OltInput = z.input<typeof oltCreateSchema>;
+
+/** An empty community keeps the saved one (the API never sends it back). */
+export const oltUpdateSchema = oltBase
+  .extend({ community: z.preprocess((v) => (v === '' || v === null ? undefined : v), oltBase.shape.community.optional()) })
+  .partial();
+export type OltUpdateInput = z.input<typeof oltUpdateSchema>;
+
+/** Test a connection before saving. With `id`, an empty community means the saved one. */
+export const oltTestSchema = z.object({
+  id: z.string().min(1).optional(),
+  vendor: z.enum(OLT_VENDORS).default('AUTO'),
+  host: oltBase.shape.host,
+  snmpPort: oltBase.shape.snmpPort.default(161),
+  snmpVersion: z.enum(SNMP_VERSIONS).default('2c'),
+  community: z.string().max(128).optional(),
+});
+export type OltTestInput = z.input<typeof oltTestSchema>;
+
+/** Link an ONU to a customer; null = unlink and do not match it automatically again. */
+export const onuLinkSchema = z.object({ customerId: z.string().min(1).nullable() });
+export type OnuLinkInput = z.input<typeof onuLinkSchema>;

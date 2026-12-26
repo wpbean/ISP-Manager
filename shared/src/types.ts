@@ -1,4 +1,13 @@
-import type { CustomerStatus, FiberNodeType, LedgerDirection, PaymentMethod, Role } from './constants';
+import type {
+  CustomerStatus,
+  FiberNodeType,
+  LedgerDirection,
+  OltVendor,
+  OnuStatus,
+  PaymentMethod,
+  Role,
+  SnmpVersion,
+} from './constants';
 
 /** API response shapes (dates are ISO strings / "YYYY-MM-DD" for date-only). */
 
@@ -344,4 +353,80 @@ export interface Settlement {
   note: string | null;
   createdBy: Pick<User, 'id' | 'name'> | null;
   createdAt: string;
+}
+
+// ---- OLT monitoring (SNMP) ----------------------------------------------------
+export interface Olt {
+  id: string;
+  name: string;
+  vendor: OltVendor;
+  host: string;
+  snmpPort: number;
+  snmpVersion: SnmpVersion;
+  syncIntervalMin: number;
+  updateCustomers: boolean;
+  notes: string | null;
+  /** Table layouts found on the device, e.g. "V-SOL EPON". */
+  detected: string | null;
+  sysName: string | null;
+  sysDescr: string | null;
+  sysObjectId: string | null;
+  /** Seconds, at the last successful sync. */
+  uptime: number | null;
+  syncing: boolean;
+  lastAttemptAt: string | null;
+  /** Last successful sync. */
+  lastSyncAt: string | null;
+  lastError: string | null;
+  /** Optional ONU details the device did not return. */
+  lastWarning: string | null;
+  counts: { total: number; online: number; offline: number; weak: number; unlinked: number };
+  createdAt: string;
+}
+
+export interface Onu {
+  id: string;
+  oltId: string;
+  ponNo: number | null;
+  onuNo: number | null;
+  /** As the OLT names it, e.g. "0/1/4:12". */
+  position: string;
+  serial: string | null;
+  mac: string | null;
+  name: string | null;
+  vendor: string | null;
+  model: string | null;
+  hwVersion: string | null;
+  swVersion: string | null;
+  status: OnuStatus;
+  downReason: string | null;
+  /** dBm received by the ONU. */
+  rxPower: number | null;
+  /** dBm sent by the ONU. */
+  txPower: number | null;
+  /** dBm received by the OLT from this ONU. */
+  oltRxPower: number | null;
+  temperature: number | null;
+  voltage: number | null;
+  /** Meters. */
+  distance: number | null;
+  /** Times in the OLT's own clock and format. */
+  lastUp: string | null;
+  lastDown: string | null;
+  /** False when the OLT no longer lists it (kept because it is linked to a customer). */
+  present: boolean;
+  customer: Pick<Customer, 'id' | 'customerCode' | 'name' | 'phone' | 'status'> | null;
+  /** Linked or unlinked by hand: automatic matching leaves it alone. */
+  linkLocked: boolean;
+  firstSeenAt: string;
+  lastSeenAt: string;
+}
+
+export interface OltTestResult {
+  sysName: string | null;
+  sysDescr: string | null;
+  sysObjectId: string | null;
+  uptime: number | null;
+  /** Empty when the device answers SNMP but none of the known ONU tables. */
+  detected: string[];
 }

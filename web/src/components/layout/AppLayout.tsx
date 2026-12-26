@@ -9,6 +9,7 @@ import {
   Moon,
   Network,
   Plus,
+  Router,
   Search,
   Settings,
   ShieldCheck,
@@ -31,6 +32,7 @@ const NAV: { to: string; label: string; icon: typeof Users; perm?: Permission; e
   { to: '/payments', label: 'Payments', icon: CreditCard, perm: 'payments:read' },
   { to: '/expenses', label: 'Expenses', icon: Wallet, perm: 'ledger:read' },
   { to: '/network', label: 'Network Map', icon: Network, perm: 'network:read' },
+  { to: '/olts', label: 'OLT & ONUs', icon: Router, perm: 'network:read' },
   { to: '/users', label: 'Staff & Roles', icon: ShieldCheck, perm: 'users:manage' },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
@@ -38,7 +40,7 @@ const NAV: { to: string; label: string; icon: typeof Users; perm?: Permission; e
 /** Max content width per route — see AppLayout <main>. */
 function pageWidth(path: string) {
   if (path.startsWith('/network')) return 'max-w-none';
-  if (path === '/customers' || path === '/payments' || path === '/users' || path === '/expenses') return 'max-w-[1440px] min-[1920px]:max-w-[1920px]';
+  if (path === '/customers' || path === '/payments' || path === '/users' || path === '/expenses' || path.startsWith('/olts')) return 'max-w-[1440px] min-[1920px]:max-w-[1920px]';
   return 'max-w-[1440px]';
 }
 

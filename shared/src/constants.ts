@@ -225,3 +225,57 @@ export const DEVICE_SESSION_IDLE_DAYS = 60;
 
 /** Send a UUID in this header on POSTs: retrying with the same key never creates the record twice. */
 export const IDEMPOTENCY_HEADER = 'Idempotency-Key';
+
+// ---- OLT monitoring (SNMP) --------------------------------------------------
+/**
+ * Brands offered when adding an OLT. The brand only decides which ONU tables are tried first: the server
+ * always probes every known table layout, because many brands (DBC, DM…) are rebadged hardware.
+ */
+export const OLT_VENDORS = [
+  'AUTO',
+  'DBC',
+  'DM',
+  'VSOL',
+  'CDATA',
+  'HSGQ',
+  'BDCOM',
+  'HUAWEI',
+  'ZTE',
+  'FIBERHOME',
+  'HIOSO',
+  'OTHER',
+] as const;
+export type OltVendor = (typeof OLT_VENDORS)[number];
+
+export const OLT_VENDOR_LABELS: Record<OltVendor, string> = {
+  AUTO: 'Auto-detect',
+  DBC: 'DBC',
+  DM: 'DM',
+  VSOL: 'V-SOL',
+  CDATA: 'C-Data',
+  HSGQ: 'HSGQ',
+  BDCOM: 'BDCOM',
+  HUAWEI: 'Huawei',
+  ZTE: 'ZTE',
+  FIBERHOME: 'FiberHome',
+  HIOSO: 'HiOSO',
+  OTHER: 'Other brand',
+};
+
+export const SNMP_VERSIONS = ['1', '2c'] as const;
+export type SnmpVersion = (typeof SNMP_VERSIONS)[number];
+
+export const ONU_STATUSES = ['ONLINE', 'OFFLINE', 'LOS', 'POWER_OFF', 'UNKNOWN'] as const;
+export type OnuStatus = (typeof ONU_STATUSES)[number];
+
+export const ONU_STATUS_LABELS: Record<OnuStatus, string> = {
+  ONLINE: 'Online',
+  OFFLINE: 'Offline',
+  LOS: 'Signal lost',
+  POWER_OFF: 'Power off',
+  UNKNOWN: 'Unknown',
+};
+
+/** RX power (dBm) below these is weak / poor. */
+export const RX_WEAK_DBM = -25;
+export const RX_POOR_DBM = -27;

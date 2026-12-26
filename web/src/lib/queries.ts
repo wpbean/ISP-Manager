@@ -29,6 +29,12 @@ import type {
   LedgerEntryUpdateInput,
   LedgerReport,
   LedgerReportQuery,
+  Olt,
+  OltInput,
+  OltTestInput,
+  OltTestResult,
+  OltUpdateInput,
+  Onu,
   Paginated,
   Partner,
   PartnerInput,
@@ -489,3 +495,70 @@ export function useDeleteSettlement() {
   const invalidate = useInvalidateLedger();
   return useMutation({ mutationFn: async (id: string) => api.delete(`/ledger/settlements/${id}`), onSuccess: invalidate });
 }
+
+// ---- OLTs (SNMP) ------------------------------------------------------------
+const SYNC_POLL_MS = 2000;
+
+export const useOlts = () =>
+  useQuery({
+    queryKey: ['olts', 'list'],
+    queryFn: async () => (await api.get<{ data: Olt[] }>('/olts')).data.data,
+    refetchInterval: (q) => (q.state.data?.some((o) => o.syncing) ? SYNC_POLL_MS : 60_000),
+  });
+
+export const useOlt = (id: string) =>
+  useQuery({
+    queryKey: ['olts', 'one', id],
+    queryFn: async () => (await api.get<{ data: Olt }>(`/olts/${id}`)).data.data,
+    refetchInterval: (q) => (q.state.data?.syncing ? SYNC_POLL_MS : 60_000),
+  });
+
+/** `lastSyncAt` is part of the key, so a finished sync loads the new list. */
+export const useOnus = (oltId: string, lastSyncAt: string | null | undefined) =>
+  useQuery({
+    queryKey: ['olts', 'onus', oltId, lastSyncAt ?? null],
+    queryFn: async () => (await api.get<{ data: Onu[] }>(`/olts/${oltId}/onus`)).data.data,
+    placeholderData: keepPreviousData,
+  });
+
+function useInvalidateOlts() {
+  const qc = useQueryClient();
+  return () => qc.invalidateQueries({ queryKey: ['olts'] });
+}
+
+export function useSaveOlt(id?: string) {
+  const invalidate = useInvalidateOlts();
+  return useMutation({
+    mutationFn: async (body: OltInput | OltUpdateInput) =>
+      id ? (await api.patch<{ data: Olt }>(`/olts/${id}`, body)).data.data : (await api.post<{ data: Olt }>('/olts', body)).data.data,
+    onSuccess: invalidate,
+  });
+}
+
+export const useTestOlt = () =>
+  useMutation({ mutationFn: async (body: OltTestInput) => (await api.post<{ data: OltTestResult }>('/olts/test', body)).data.data });
+
+export function useDeleteOlt() {
+  const invalidate = useInvalidateOlts();
+  return useMutation({ mutationFn: async (id: string) => api.delete(`/olts/${id}`), onSuccess: invalidate });
+}
+
+export function useSyncOlt() {
+  const invalidate = useInvalidateOlts();
+  return useMutation({ mutationFn: async (id: string) => (await api.post<{ data: Olt }>(`/olts/${id}/sync`)).data.data, onSuccess: invalidate });
+}
+
+export function useLinkOnu(oltId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ onuId, customerId }: { onuId: string; customerId: string | null }) =>
+      (await api.put<{ data: Onu }>(`/olts/${oltId}/onus/${onuId}/customer`, { customerId })).data.data,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['olts'] });
+      qc.invalidateQueries({ queryKey: ['customers'] });
+      qc.invalidateQueries({ queryKey: ['customer'] });
+    },
+  });
+}
+
+export const downloadSnmpReport = (oltId: string) => downloadFile(`/olts/${oltId}/snmp-report`);

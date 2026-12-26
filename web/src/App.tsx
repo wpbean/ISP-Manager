@@ -16,6 +16,8 @@ const PaymentsPage = lazy(() => import('@/pages/Payments').then((m) => ({ defaul
 const ReceiptPage = lazy(() => import('@/pages/Receipt').then((m) => ({ default: m.ReceiptPage })));
 const NetworkBuilderPage = lazy(() => import('@/pages/network/NetworkBuilder').then((m) => ({ default: m.NetworkBuilderPage })));
 const LedgerPage = lazy(() => import('@/pages/ledger/LedgerPage').then((m) => ({ default: m.LedgerPage })));
+const OltsPage = lazy(() => import('@/pages/olts/OltsPage').then((m) => ({ default: m.OltsPage })));
+const OltDetailPage = lazy(() => import('@/pages/olts/OltDetail').then((m) => ({ default: m.OltDetailPage })));
 const UsersPage = lazy(() => import('@/pages/Users').then((m) => ({ default: m.UsersPage })));
 const SettingsPage = lazy(() => import('@/pages/Settings').then((m) => ({ default: m.SettingsPage })));
 
@@ -69,6 +71,8 @@ export function App() {
         <Route path="expenses" element={<Gate perm="ledger:read"><LedgerPage /></Gate>} />
         <Route path="map" element={<Navigate to="/network" replace />} />
         <Route path="network" element={<Gate perm="network:read"><NetworkBuilderPage /></Gate>} />
+        <Route path="olts" element={<Gate perm="network:read"><OltsPage /></Gate>} />
+        <Route path="olts/:id" element={<Gate perm="network:read"><OltDetailPage /></Gate>} />
         <Route path="users" element={<Gate perm="users:manage"><UsersPage /></Gate>} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<EmptyState title="Page not found" message="The page you are looking for does not exist." />} />

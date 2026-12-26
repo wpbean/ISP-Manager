@@ -14,6 +14,7 @@ import { dashboardRouter } from './routes/dashboard';
 import { syncRouter } from './routes/sync';
 import { networkRouter } from './routes/network';
 import { ledgerRouter } from './routes/ledger';
+import { oltsRouter } from './routes/olts';
 
 export function createApp() {
   const app = express();
@@ -42,6 +43,7 @@ export function createApp() {
   v1.use('/network', networkRouter);
   v1.use('/sync', syncRouter);
   v1.use('/ledger', ledgerRouter);
+  v1.use('/olts', oltsRouter);
   app.use('/api/v1', v1);
 
   app.use(notFoundHandler);

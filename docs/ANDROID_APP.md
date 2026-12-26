@@ -215,6 +215,13 @@ taken the port meanwhile.
   `posY + 120 + 24 × outputPorts(node)` over all nodes, so it does not cover others. Never change them for existing devices.
 - Default names come from `nextName(nodes, type)`.
 
+### OLTs and ONUs (optional, online only)
+
+`GET /olts` → `Olt[]`, `GET /olts/:id/onus` → `Onu[]` (`network:read`): status, signal, distance and linked customer of every ONU, as of
+`lastSyncAt`. `POST /olts/:id/sync` (`network:manage`) answers 202 at once; poll `GET /olts/:id` until `syncing` is false, then read
+`lastError`. `PUT /olts/:id/onus/:onuId/customer` `{ customerId | null }` links or unlinks. Not part of `/sync`; linked customers get
+their `rxPower` / `txPower` from it.
+
 ## Screens (version 1)
 
 Bottom tabs: **Map**, **Customers**, **More**.

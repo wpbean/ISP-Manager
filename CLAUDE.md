@@ -72,6 +72,9 @@ Demo logins (after seed): `admin@isp.local / admin12345`; `manager@`, `tech@`, `
   expiry; the row decides (deleted = logged out at once, unused for `DEVICE_SESSION_IDLE_DAYS` = expired). Password change /
   reset or deactivation deletes the user's sessions. Web logins have no session (`JWT_EXPIRES_IN`).
 - **IdempotencyKey**: stored answer of a POST sent with an `Idempotency-Key` header (`middleware/idempotency.ts`), 24 h.
+- **Olt** / **OltOnu** (nav "OLT & ONUs", `/olts`): OLTs polled over **SNMP v1/v2c, read only — never add a SET**. Separate from the
+  `FiberNode` OLTs of the network map. `community` is never returned by the API. `OltOnu.key` = table layout + SNMP row index;
+  `customerId` is unique, `linkLocked` = linked / unlinked by hand (automatic matching skips it). See "OLT monitoring" below.
 - "Expired" is **derived** (`expireDate < today`), not a status value.
 - **Business ledger** (nav "Expenses", `/expenses`, `web/src/pages/ledger`): **Partner** (name, `sharePercent` = weight,
   all 0 → equal split; optional `userId` staff link pre-selects them), **LedgerCategory** (`IN | OUT`; `isCustomerBill`
@@ -123,11 +126,24 @@ Currency is BDT (৳); business timezone `Asia/Dhaka` decides "today" and month 
 | `GET /ledger/partners`, `GET /ledger/categories` | `ledger:read` or `ledger:write` |
 | `POST/PATCH/DELETE /ledger/entries[/:id]` (unsettled only) | `ledger:write` |
 | `POST/PATCH/DELETE /ledger/partners[/:id]`, `…/ledger/categories[/:id]` (used ones can only be deactivated), `POST /ledger/settlements` `{asOf?, note?}`, `DELETE /ledger/settlements/:id` (latest only) | `ledger:settle` |
+| `GET /olts`, `GET /olts/:id`, `GET /olts/:id/onus` | `network:read` |
+| `POST /olts`, `PATCH/DELETE /olts/:id`, `POST /olts/test`, `POST /olts/:id/sync` (202, background: poll `syncing`), `PUT /olts/:id/onus/:onuId/customer` `{customerId \| null}`, `GET /olts/:id/snmp-report` (text) | `network:manage` |
 | `GET/POST/PATCH/DELETE /users` | `users:manage` |
 
 Errors are always `{ error: { message, code, details? } }` with proper HTTP status
 (400 `VALIDATION_ERROR`, 401, 403 `FORBIDDEN`, 404, 409 `DUPLICATE`, 429 `RATE_LIMITED`). Date-only fields travel as
 `"YYYY-MM-DD"`; timestamps as ISO strings; money as numbers. Health check: `GET /api/health`.
+
+### OLT monitoring (server/src/services/olt)
+
+- `profiles.ts` = ONU table layouts per vendor (data only: OIDs, index → position, parsers in `values.ts`); `snmp.ts` client;
+  `read.ts` detection + table reading; `sync.ts` saving, customer matching, schedule (`syncDueOlts`, every minute, in-process lock).
+- The brand only sets the probing order; every known layout is probed. DBC / DM have no published MIB and rely on this. To support
+  a new model, take the OIDs from its SNMP report (OLT page → "SNMP report") and add a `Profile`.
+- Customer matching: ONU serial / MAC (`canonicalId`), then PON + ONU ID for customers without a serial whose `oltName` equals the
+  OLT's name (or is empty when there is only one OLT). Ambiguous matches are skipped. With `updateCustomers`, RX / TX power is
+  overwritten (changes ≥ 0.1 dB); serial, model, PON / ONU ID are only filled when empty.
+- A failed sync keeps the previous list. ONUs gone from the OLT are deleted, or kept with `present = false` when linked.
 
 ## Conventions
 
