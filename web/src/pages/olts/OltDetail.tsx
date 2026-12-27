@@ -13,7 +13,8 @@ import {
   Button, Card, ConfirmDialog, DataItem, EmptyState, IconButton, Input, Modal, PageHeader, PageLoader, Pagination, Select, Skeleton, StatusBadge, Tabs, Td, Th,
 } from '@/components/ui';
 import { OltModal } from './OltModal';
-import { OnuStatusBadge, RxPower, flat, fmtUptime, onuHaystack } from './shared';
+import { OltPorts, OltStats } from './OltStats';
+import { OnuStatusBadge, RxPower, flat, fmtUptime, onuHaystack, ponOf } from './shared';
 
 type Filter = 'all' | 'online' | 'offline' | 'weak' | 'unlinked';
 const PAGE_SIZE = 50;
@@ -25,8 +26,6 @@ const MATCH: Record<Filter, (o: Onu) => boolean> = {
   weak: (o) => o.rxPower != null && o.rxPower < RX_WEAK_DBM,
   unlinked: (o) => o.present && !o.customer,
 };
-
-const ponOf = (o: Onu) => (o.position.includes(':') ? o.position.slice(0, o.position.lastIndexOf(':')) : null);
 
 export function OltDetailPage() {
   const id = String(useParams().id);
@@ -114,16 +113,27 @@ export function OltDetailPage() {
         </Card>
       )}
 
+      <OltStats olt={olt} />
+
       <Card className="p-6">
         <dl className="grid grid-cols-2 gap-5 md:grid-cols-4">
           <DataItem label="ONU tables" value={olt.detected} />
           <DataItem label="System name" value={olt.sysName} />
           <DataItem label="Uptime at last sync" value={fmtUptime(olt.uptime)} mono />
           <DataItem label="Last sync" value={olt.lastSyncAt ? fmtDateTime(olt.lastSyncAt) : 'Never'} mono />
-          <DataItem label="Description" value={olt.sysDescr} className="col-span-2 md:col-span-4" />
+          <DataItem label="Description" value={olt.sysDescr} />
+          {olt.health?.hardware && <DataItem label="Hardware version" value={olt.health.hardware} mono />}
+          {olt.health?.firmware && <DataItem label="Firmware" value={olt.health.firmware} mono />}
+          {olt.health?.serialNumber && <DataItem label="Serial number" value={olt.health.serialNumber} mono />}
+          {olt.health?.fanMode && <DataItem label="Fan" value={olt.health.fanMode} mono />}
+          {olt.health?.modules.map((m, i) => (
+            <DataItem key={i} label={m.name} value={<span className={m.ok ? 'text-up' : m.ok === false ? 'text-down' : undefined}>{m.state}</span>} />
+          ))}
           {olt.notes && <DataItem label="Notes" value={<span className="whitespace-pre-wrap">{olt.notes}</span>} className="col-span-2 md:col-span-4" />}
         </dl>
       </Card>
+
+      <OltPorts olt={olt} onus={onus ?? []} />
 
       <Card>
         <div className="space-y-4 px-6 pt-5">

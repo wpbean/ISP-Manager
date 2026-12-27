@@ -97,6 +97,11 @@ export interface Customer {
   updatedAt: string;
 }
 
+/** A row of GET /customers: the customer with the live state of its linked ONU (null = none linked). */
+export interface CustomerListItem extends Customer {
+  onu: Pick<Onu, 'status' | 'present' | 'rxPower'> | null;
+}
+
 export interface CustomerMapPoint {
   id: string;
   customerCode: string;
@@ -381,7 +386,58 @@ export interface Olt {
   /** Optional ONU details the device did not return. */
   lastWarning: string | null;
   counts: { total: number; online: number; offline: number; weak: number; unlinked: number };
+  /** Condition of the OLT itself at the last successful sync; null before the first one. */
+  health: OltHealth | null;
   createdAt: string;
+}
+
+/** Every value is null (or its list empty) when the model does not report it. */
+export interface OltHealth {
+  /** Percent. With several cards: the busiest one. */
+  cpu: number | null;
+  memory: number | null;
+  /** °C. With several cards: the hottest one. */
+  temperature: number | null;
+  firmware: string | null;
+  hardware: string | null;
+  serialNumber: string | null;
+  fanMode: string | null;
+  /** Power supplies and fans; `ok` is null when the state is not understood. */
+  modules: { kind: 'POWER' | 'FAN'; name: string; state: string; ok: boolean | null }[];
+  /** Optical modules of the OLT's own ports. */
+  optics: OltOptic[];
+  interfaces: OltInterface[];
+}
+
+export interface OltOptic {
+  kind: 'PON' | 'UPLINK';
+  port: string;
+  temperature: number | null;
+  voltage: number | null;
+  /** Laser bias current, mA. */
+  bias: number | null;
+  txPower: number | null;
+  rxPower: number | null;
+}
+
+export interface OltInterface {
+  index: number;
+  name: string;
+  up: boolean;
+  speedMbps: number | null;
+  /** Average traffic between the last two syncs; "in" = received by the OLT. */
+  inMbps: number | null;
+  outMbps: number | null;
+}
+
+/** GET /olts/:id/history. All values are null where syncs are missing (OLT unreachable). */
+export interface OltHistoryPoint {
+  at: string;
+  cpu: number | null;
+  memory: number | null;
+  temperature: number | null;
+  /** Lowest number of online ONUs in the period of this point. */
+  online: number | null;
 }
 
 export interface Onu {

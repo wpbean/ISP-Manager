@@ -5,6 +5,7 @@ import type {
   CustomerBulkUpdateInput,
   Collector,
   CustomerInput,
+  CustomerListItem,
   CustomerListQuery,
   CustomerOnu,
   CustomerStatus,
@@ -31,6 +32,7 @@ import type {
   LedgerReport,
   LedgerReportQuery,
   Olt,
+  OltHistoryPoint,
   OltInput,
   OltTestInput,
   OltTestResult,
@@ -80,11 +82,12 @@ export const useDashboard = () =>
   });
 
 // ---- Customers -------------------------------------------------------------
-export const useCustomers = (params: Partial<CustomerListQuery>, enabled = true) =>
+export const useCustomers = (params: Partial<CustomerListQuery>, enabled = true, refetchInterval: number | false = false) =>
   useQuery({
     enabled,
+    refetchInterval,
     queryKey: ['customers', params],
-    queryFn: async () => (await api.get<Paginated<Customer>>('/customers', { params: clean(params) })).data,
+    queryFn: async () => (await api.get<Paginated<CustomerListItem>>('/customers', { params: clean(params) })).data,
     placeholderData: keepPreviousData,
   });
 
@@ -529,6 +532,13 @@ export const useOnus = (oltId: string, lastSyncAt: string | null | undefined) =>
     queryKey: ['olts', 'onus', oltId, lastSyncAt ?? null],
     queryFn: async () => (await api.get<{ data: Onu[] }>(`/olts/${oltId}/onus`)).data.data,
     placeholderData: keepPreviousData,
+  });
+
+export const useOltHistory = (oltId: string, hours: number, lastSyncAt: string | null) =>
+  useQuery({
+    queryKey: ['olts', 'history', oltId, hours, lastSyncAt],
+    queryFn: async () => (await api.get<{ data: OltHistoryPoint[] }>(`/olts/${oltId}/history`, { params: { hours } })).data.data,
+    placeholderData: (prev, q) => (q?.queryKey[2] === oltId && q.queryKey[3] === hours ? prev : undefined),
   });
 
 function useInvalidateOlts() {

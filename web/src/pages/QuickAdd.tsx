@@ -1,34 +1,38 @@
-import { useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, ListPlus, Plus, Save, Trash2 } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Link2, ListPlus, Plus, Save, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { CUSTOMER_STATUS_LABELS, cleanPhone, quickCustomerSchema, type CustomerStatus, type QuickAddResult } from '@isp/shared';
+import { CUSTOMER_STATUS_LABELS, cleanPhone, quickCustomerSchema, type CustomerOnu, type CustomerStatus, type QuickAddResult } from '@isp/shared';
 import { errorMessage } from '@/lib/api';
-import { useQuickAddCustomers } from '@/lib/queries';
+import { useAuth } from '@/lib/auth';
+import { useLinkOnu, useQuickAddCustomers } from '@/lib/queries';
+import { OnuPickerModal } from '@/components/OnuPickerModal';
 import { HeaderActions } from '@/components/layout/HeaderActions';
 import { Button, Card, CardHeader, IconButton, Input, PageHeader, Select } from '@/components/ui';
 
-const COLS = ['name', 'radiusId', 'pppoeUsername', 'phone', 'onuSerial', 'ponId', 'onuId'] as const;
+const COLS = ['name', 'radiusId', 'pppoeUsername', 'phone'] as const;
 type Col = (typeof COLS)[number];
-type Row = Record<Col, string> & { key: number; errors: Partial<Record<Col, string>>; error?: string };
+type Row = Record<Col, string> & { key: number; onu: CustomerOnu | null; errors: Partial<Record<Col, string>>; error?: string };
 
 const COL_META: Record<Col, { label: string; placeholder: string; required?: boolean; numeric?: boolean; inputMode?: 'numeric' | 'tel' }> = {
   name: { label: 'Name', placeholder: 'Customer name', required: true },
   radiusId: { label: 'RADIUS ID', placeholder: 'e.g. 24545', numeric: true, inputMode: 'numeric' },
   pppoeUsername: { label: 'PPPoE ID', placeholder: 'e.g. user123', numeric: true },
   phone: { label: 'Phone', placeholder: '01XXXXXXXXX', required: true, numeric: true, inputMode: 'tel' },
-  onuSerial: { label: 'ONU serial', placeholder: 'e.g. ZTEGC1234567', numeric: true },
-  ponId: { label: 'PON ID', placeholder: 'e.g. 4', numeric: true, inputMode: 'numeric' },
-  onuId: { label: 'ONU ID', placeholder: 'e.g. 12', numeric: true, inputMode: 'numeric' },
 };
 
+const GRID = 'lg:grid-cols-[2rem_1.3fr_0.8fr_1fr_1fr_2.25rem]';
+const GRID_WITH_ONU = 'lg:grid-cols-[2rem_1.3fr_0.8fr_1fr_1fr_1.4fr_2.25rem]';
+
+type Added = QuickAddResult['created'][number] & { onu?: string; onuError?: string };
+
 let nextKey = 1;
-const emptyRow = (): Row => ({ key: nextKey++, name: '', radiusId: '', pppoeUsername: '', phone: '', onuSerial: '', ponId: '', onuId: '', errors: {} });
-const isBlank = (r: Row) => COLS.every((c) => !r[c].trim());
+const emptyRow = (): Row => ({ key: nextKey++, name: '', radiusId: '', pppoeUsername: '', phone: '', onu: null, errors: {} });
+const isBlank = (r: Row) => !r.onu && COLS.every((c) => !r[c].trim());
 
 /** Client-side check (same zod schema as the server) + duplicates within the batch. */
 function validate(rows: Row[]): Row[] {
-  const seen: Partial<Record<Col, Map<string, number>>> = { radiusId: new Map(), pppoeUsername: new Map(), onuSerial: new Map() };
+  const seen: Partial<Record<Col, Map<string, number>>> = { radiusId: new Map(), pppoeUsername: new Map() };
   return rows.map((r) => {
     const errors: Row['errors'] = {};
     const parsed = quickCustomerSchema.safeParse({ ...Object.fromEntries(COLS.map((c) => [c, r[c]])) });
@@ -38,7 +42,7 @@ function validate(rows: Row[]): Row[] {
         errors[f] ??= issue.message;
       }
     }
-    for (const c of ['radiusId', 'pppoeUsername', 'onuSerial'] as const) {
+    for (const c of ['radiusId', 'pppoeUsername'] as const) {
       const v = c === 'pppoeUsername' ? r[c].trim() : r[c].trim().toUpperCase();
       if (!v) continue;
       if (seen[c]!.has(v)) errors[c] ??= `Same as row ${seen[c]!.get(v)! + 1}`;
@@ -50,10 +54,16 @@ function validate(rows: Row[]): Row[] {
 
 export function QuickAddPage() {
   const navigate = useNavigate();
+  const { can } = useAuth();
+  const canLink = can('network:manage');
   const quickAdd = useQuickAddCustomers();
+  const linkOnu = useLinkOnu();
+  const [saving, setSaving] = useState(false);
+  /** Key of the row whose ONU is being picked. */
+  const [picking, setPicking] = useState<number | null>(null);
   const [rows, setRows] = useState<Row[]>(() => [emptyRow(), emptyRow(), emptyRow()]);
   const [status, setStatus] = useState<CustomerStatus>('ACTIVE');
-  const [added, setAdded] = useState<QuickAddResult['created']>([]);
+  const [added, setAdded] = useState<Added[]>([]);
   const inputs = useRef(new Map<string, HTMLInputElement>());
 
   const focus = (rowKey: number, col: Col) =>
@@ -63,6 +73,15 @@ export function QuickAddPage() {
     setRows((rs) =>
       rs.map((r) => (r.key === key ? { ...r, [col]: value, errors: { ...r.errors, [col]: undefined }, error: undefined } : r)),
     );
+
+  const setOnu = (key: number, onu: CustomerOnu | null) =>
+    setRows((rs) => rs.map((r) => (r.key === key ? { ...r, onu } : r)));
+
+  /** An ONU belongs to one customer: those chosen in the other rows cannot be picked again. */
+  const chosenElsewhere = useMemo(
+    () => new Map(rows.flatMap((r, i) => (r.onu && r.key !== picking ? [[r.onu.id, `Chosen in row ${i + 1}`] as const] : []))),
+    [rows, picking],
+  );
 
   const addRows = (n = 1) => {
     const fresh = Array.from({ length: n }, emptyRow);
@@ -105,6 +124,7 @@ export function QuickAddPage() {
   };
 
   const submit = async () => {
+    if (saving) return;
     const filled = rows.filter((r) => !isBlank(r));
     if (!filled.length) {
       toast.error('Enter at least one customer');
@@ -116,6 +136,7 @@ export function QuickAddPage() {
       toast.error('Fix the highlighted fields');
       return;
     }
+    setSaving(true);
     try {
       const res = await quickAdd.mutateAsync({
         status,
@@ -124,9 +145,6 @@ export function QuickAddPage() {
           radiusId: r.radiusId,
           pppoeUsername: r.pppoeUsername,
           phone: cleanPhone(r.phone),
-          onuSerial: r.onuSerial,
-          ponId: r.ponId,
-          onuId: r.onuId,
         })),
       });
       const failedByIndex = new Map(res.failed.map((f) => [f.index, f]));
@@ -139,11 +157,30 @@ export function QuickAddPage() {
         })
         .filter((r): r is Row => !!r);
       setRows(remaining.length ? remaining : [emptyRow(), emptyRow(), emptyRow()]);
-      setAdded((a) => [...res.created, ...a]);
+      // The customers are saved: an ONU that cannot be linked is only reported, and can be linked on the customer's page.
+      const created: Added[] = [];
+      for (const c of res.created) {
+        const onu = checked[c.index].onu;
+        if (!onu) {
+          created.push(c);
+          continue;
+        }
+        try {
+          await linkOnu.mutateAsync({ oltId: onu.olt.id, onuId: onu.id, customerId: c.id });
+          created.push({ ...c, onu: onu.position });
+        } catch (e) {
+          created.push({ ...c, onuError: errorMessage(e) });
+        }
+      }
+      setAdded((a) => [...created, ...a]);
+      const unlinked = created.filter((c) => c.onuError).length;
+      if (unlinked) toast.error(`${unlinked} ONU${unlinked > 1 ? 's' : ''} not linked — see the Added list`);
       if (res.created.length) toast.success(`Added ${res.created.length} customer${res.created.length > 1 ? 's' : ''}`);
       if (res.failed.length) toast.error(`${res.failed.length} row${res.failed.length > 1 ? 's' : ''} not added — see errors`);
     } catch (err) {
       toast.error(errorMessage(err));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -153,7 +190,7 @@ export function QuickAddPage() {
     <div>
       <HeaderActions>
         <Button size="sm" variant="secondary" onClick={() => navigate('/customers')}>Done</Button>
-        <Button size="sm" onClick={submit} loading={quickAdd.isPending}>
+        <Button size="sm" onClick={submit} loading={saving}>
           <Save className="size-4" /> Save {filledCount > 0 && <span className="num">{filledCount}</span>}
         </Button>
       </HeaderActions>
@@ -170,7 +207,7 @@ export function QuickAddPage() {
       <Card>
         <CardHeader
           title="Customers"
-          subtitle="Enter moves to the next field. You can paste rows straight from Excel (Name, RADIUS ID, PPPoE ID, Phone, ONU serial, PON ID, ONU ID)."
+          subtitle="Enter moves to the next field. You can paste rows straight from Excel (Name, RADIUS ID, PPPoE ID, Phone)."
           icon={<ListPlus className="size-[18px]" />}
           className="border-b border-hairline"
           action={
@@ -186,7 +223,7 @@ export function QuickAddPage() {
         />
 
         {/* Column headers (desktop) */}
-        <div className="hidden grid-cols-[2rem_1.3fr_0.8fr_1fr_1fr_1.1fr_0.55fr_0.55fr_2.25rem] gap-3 border-b border-hairline px-6 py-2.5 text-xs font-medium text-muted lg:grid">
+        <div className={`hidden gap-3 border-b border-hairline px-6 py-2.5 text-xs font-medium text-muted lg:grid ${canLink ? GRID_WITH_ONU : GRID}`}>
           <span>#</span>
           {COLS.map((c) => (
             <span key={c}>
@@ -194,13 +231,14 @@ export function QuickAddPage() {
               {COL_META[c].required && <span className="ml-0.5 text-down">*</span>}
             </span>
           ))}
+          {canLink && <span>ONU</span>}
           <span />
         </div>
 
         <div className="divide-y divide-hairline">
           {rows.map((row, ri) => (
             <div key={row.key} className="px-6 py-3">
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-[2rem_1.3fr_0.8fr_1fr_1fr_1.1fr_0.55fr_0.55fr_2.25rem] lg:items-start">
+              <div className={`grid grid-cols-2 gap-3 lg:items-start ${canLink ? GRID_WITH_ONU : GRID}`}>
                 <div className="col-span-2 flex items-center justify-between lg:col-span-1 lg:h-10">
                   <span className="num text-sm text-muted">{ri + 1}</span>
                   <IconButton label="Remove row" onClick={() => removeRow(row.key)} className="lg:hidden">
@@ -235,7 +273,32 @@ export function QuickAddPage() {
                     </div>
                   );
                 })}
-                <IconButton label="Remove row" onClick={() => removeRow(row.key)} className="hidden lg:inline-flex">
+                {canLink && (
+                  <div className="col-span-2 min-w-0 lg:col-span-1">
+                    <p className="mb-1 text-xs font-medium text-muted-strong lg:hidden">ONU</p>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="h-10 min-w-0 flex-1 justify-start"
+                        disabled={saving}
+                        onClick={() => setPicking(row.key)}
+                        title={row.onu ? [row.onu.position, row.onu.serial ?? row.onu.mac, row.onu.olt.name].filter(Boolean).join(' · ') : undefined}
+                        aria-label={`${row.onu ? `Change ONU ${row.onu.position}` : 'Link ONU'} row ${ri + 1}`}
+                      >
+                        <Link2 className="size-4 shrink-0" />
+                        {row.onu ? <span className="num truncate">{row.onu.position} · {row.onu.serial ?? row.onu.mac ?? row.onu.olt.name}</span> : 'Link ONU'}
+                      </Button>
+                      {row.onu && (
+                        <IconButton label="Remove ONU" disabled={saving} onClick={() => setOnu(row.key, null)}>
+                          <X className="size-4" />
+                        </IconButton>
+                      )}
+                    </div>
+                    {row.onu?.customer && <p className="mt-1 text-xs text-warn">Moves from {row.onu.customer.name} when you save.</p>}
+                  </div>
+                )}
+                <IconButton label="Remove row" onClick={() => removeRow(row.key)} className="max-lg:hidden">
                   <Trash2 className="size-4" />
                 </IconButton>
               </div>
@@ -253,7 +316,7 @@ export function QuickAddPage() {
               +5 rows
             </Button>
           </div>
-          <Button onClick={submit} loading={quickAdd.isPending}>
+          <Button onClick={submit} loading={saving}>
             <Save className="size-4" /> Save {filledCount > 0 ? <span className="num">{filledCount}</span> : null} customer
             {filledCount === 1 ? '' : 's'}
           </Button>
@@ -274,6 +337,8 @@ export function QuickAddPage() {
                 <Link to={`/customers/${c.id}`} className="min-w-0 truncate text-sm text-strong hover:text-accent">
                   <span className="num mr-2 text-muted">{c.customerCode}</span>
                   {c.name}
+                  {c.onu && <span className="ml-2 text-xs text-muted">ONU <span className="num">{c.onu}</span></span>}
+                  {c.onuError && <span className="block truncate text-xs text-down">ONU not linked: {c.onuError}</span>}
                 </Link>
                 <Button size="sm" variant="ghost" onClick={() => navigate(`/customers/${c.id}/edit`)}>
                   Complete details
@@ -283,6 +348,16 @@ export function QuickAddPage() {
           </ul>
         </Card>
       )}
+
+      <OnuPickerModal
+        open={picking !== null}
+        unavailable={chosenElsewhere}
+        onClose={() => setPicking(null)}
+        onPick={(onu) => {
+          if (picking !== null) setOnu(picking, onu);
+          setPicking(null);
+        }}
+      />
     </div>
   );
 }

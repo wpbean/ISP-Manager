@@ -8,12 +8,20 @@ import { OnuStatusBadge, RxPower, flat, onuHaystack } from '@/pages/olts/shared'
 
 const MAX_ROWS = 50;
 
-/** Search and pick one ONU from the lists read from the OLTs. */
-export function OnuPickerModal({ open, onClose, onPick, busy }: { open: boolean; onClose: () => void; onPick: (onu: CustomerOnu) => void; busy?: boolean }) {
-  return open ? <Picker onClose={onClose} onPick={onPick} busy={busy} /> : null;
+interface PickerProps {
+  onClose: () => void;
+  onPick: (onu: CustomerOnu) => void;
+  busy?: boolean;
+  /** ONUs that cannot be picked: ONU id → reason shown in the list. */
+  unavailable?: ReadonlyMap<string, string>;
 }
 
-function Picker({ onClose, onPick, busy }: { onClose: () => void; onPick: (onu: CustomerOnu) => void; busy?: boolean }) {
+/** Search and pick one ONU from the lists read from the OLTs. */
+export function OnuPickerModal({ open, ...props }: PickerProps & { open: boolean }) {
+  return open ? <Picker {...props} /> : null;
+}
+
+function Picker({ onClose, onPick, busy, unavailable }: PickerProps) {
   const { data: olts, isLoading } = useOlts();
   const [oltId, setOltId] = useState('');
   const [q, setQ] = useState('');
@@ -44,20 +52,21 @@ function Picker({ onClose, onPick, busy }: { onClose: () => void; onPick: (onu: 
               </div>
             )}
           </div>
-          {olt && <OnuList key={olt.id} olt={olt} q={q} tab={tab} onTab={setTab} onPick={onPick} busy={busy} />}
+          {olt && <OnuList key={olt.id} olt={olt} q={q} tab={tab} onTab={setTab} onPick={onPick} busy={busy} unavailable={unavailable} />}
         </div>
       )}
     </Modal>
   );
 }
 
-function OnuList({ olt, q, tab, onTab, onPick, busy }: {
+function OnuList({ olt, q, tab, onTab, onPick, busy, unavailable }: {
   olt: { id: string; name: string; lastSyncAt: string | null };
   q: string;
   tab: 'free' | 'all';
   onTab: (t: 'free' | 'all') => void;
   onPick: (onu: CustomerOnu) => void;
   busy?: boolean;
+  unavailable?: ReadonlyMap<string, string>;
 }) {
   const { data, isLoading, isPlaceholderData } = useOnus(olt.id, olt.lastSyncAt);
   const found = useMemo(() => {
@@ -79,14 +88,14 @@ function OnuList({ olt, q, tab, onTab, onPick, busy }: {
             <li key={o.id}>
               <button
                 type="button"
-                disabled={busy || isPlaceholderData}
+                disabled={busy || isPlaceholderData || unavailable?.has(o.id)}
                 onClick={() => onPick({ ...o, olt: { id: olt.id, name: olt.name } })}
                 className="group flex w-full items-center gap-3 rounded-lg px-2 py-3 text-left hover:bg-surface-2 disabled:opacity-60"
               >
                 <div className="min-w-0 flex-1">
                   <p className="num truncate font-medium text-strong">{o.position} <span className="ml-2 font-normal text-muted-strong">{o.serial ?? o.mac ?? '—'}</span></p>
                   <p className="mt-0.5 truncate text-xs text-muted">
-                    {o.customer ? <>Linked to {o.customer.name} <span className="num">({o.customer.customerCode})</span>, will be moved</> : o.name || 'No customer'}
+                    {unavailable?.get(o.id) ?? (o.customer ? <>Linked to {o.customer.name} <span className="num">({o.customer.customerCode})</span>, will be moved</> : o.name || 'No customer')}
                   </p>
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1 text-[13px]">

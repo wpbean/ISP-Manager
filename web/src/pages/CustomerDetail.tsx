@@ -27,7 +27,6 @@ import { useAuth } from '@/lib/auth';
 import { errorMessage } from '@/lib/api';
 import { useCustomer, useCustomerOnu, useCustomerPayments, useDeleteCustomer, useDeletePayment, useLinkOnu, useSetCustomerStatus } from '@/lib/queries';
 import { daysUntil, fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
-import { onuOpticalUrl } from '@/lib/olt';
 import { radiusClientUrl } from '@/lib/radius';
 import { LinkedOnu } from '@/components/LinkedOnu';
 import { PaymentModal } from '@/components/PaymentModal';
@@ -123,7 +122,6 @@ export function CustomerDetailPage() {
   const days = daysUntil(c.expireDate);
   const canEdit = can('customers:update') || can('customers:update_network');
   const lastPayment = payments?.[0];
-  const opticalUrl = onuOpticalUrl(c.ponId, c.onuId);
   const radiusUrl = radiusClientUrl(c.radiusId);
 
   const copy = (text: string) => navigator.clipboard.writeText(text).then(() => toast.success('Copied'));
@@ -337,11 +335,6 @@ export function CustomerDetailPage() {
           <Section
             title="RADIUS & ONU"
             icon={<Router className="size-[18px]" />}
-            action={opticalUrl ? (
-              <a href={opticalUrl} target="_blank" rel="noopener noreferrer" title="Open ONU optical info in the OLT panel" className="inline-flex items-center gap-1 text-[13px] font-medium text-accent">
-                Optical info <ExternalLink className="size-3.5" />
-              </a>
-            ) : undefined}
           >
             <dl className="grid gap-5">
               <DataItem label="RADIUS customer ID" value={c.radiusId != null && (

@@ -407,11 +407,30 @@ model Olt {
   lastSyncAt    DateTime?
   lastError     String?
   lastWarning   String?
+  /// OltHealth in @isp/shared.
+  health        Json?
+  /// Raw traffic counters of the last sync, to compute rates. Never returned by the API.
+  counters      Json?
 
-  onus OltOnu[]
+  onus    OltOnu[]
+  samples OltSample[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+/// Condition of an OLT at one successful sync, for the charts. Kept OLT_HISTORY_DAYS.
+model OltSample {
+  id          BigInt   @id @default(autoincrement())
+  oltId       String
+  olt         Olt      @relation(fields: [oltId], references: [id], onDelete: Cascade)
+  at          DateTime @default(now())
+  cpu         Float?
+  memory      Float?
+  temperature Float?
+  online      Int
+
+  @@index([oltId, at])
 }
 
 /// An ONU as last reported by its OLT.

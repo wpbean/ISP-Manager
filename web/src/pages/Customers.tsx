@@ -3,14 +3,14 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronRight, Download, ListPlus, PencilLine, Plus, Search, Upload, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { clsx } from 'clsx';
-import { CUSTOMER_STATUSES, CUSTOMER_STATUS_LABELS, type CustomerListQuery, type CustomerStatus } from '@isp/shared';
+import { CUSTOMER_STATUSES, CUSTOMER_STATUS_LABELS, type CustomerListItem, type CustomerListQuery, type CustomerStatus } from '@isp/shared';
 import { useAreas, useCustomers, usePonIds, useDashboard } from '@/lib/queries';
 import { useAuth } from '@/lib/auth';
 import { downloadFile, errorMessage } from '@/lib/api';
-import { fmtMoney } from '@/lib/format';
 import { useDebounce } from '@/hooks/useDebounce';
 import { ImportModal } from '@/components/ImportModal';
 import { BulkEditModal } from '@/components/BulkEditModal';
+import { OnuStatusBadge, RxPower } from '@/pages/olts/shared';
 import {
   Avatar,
   Button,
@@ -22,13 +22,21 @@ import {
   Pagination,
   Select,
   Skeleton,
-  StatusBadge,
   Tabs,
   Td,
   Th,
 } from '@/components/ui';
 
 type TabValue = 'ALL' | CustomerStatus;
+
+/** Online / offline as the OLT last reported it. */
+function OnuState({ onu }: { onu: CustomerListItem['onu'] }) {
+  if (!onu) return <span className="whitespace-nowrap text-xs text-muted">No ONU linked</span>;
+  return <OnuStatusBadge status={onu.status} present={onu.present} />;
+}
+
+/** Only the linked ONU's own reading; an ONU gone from the OLT has no current one. */
+const liveRx = (onu: CustomerListItem['onu']) => (onu?.present ? onu.rxPower : null);
 
 export function CustomersPage() {
   const navigate = useNavigate();
@@ -83,7 +91,7 @@ export function CustomersPage() {
     sort,
     order: sort === 'name' || sort === 'expireDate' || sort === 'customerCode' ? 'asc' : 'desc',
   };
-  const { data, isLoading, isFetching } = useCustomers(query);
+  const { data, isLoading, isPlaceholderData } = useCustomers(query, true, 60_000); // keeps ONU status and signal current
   const { data: stats } = useDashboard();
   const { data: areas } = useAreas();
   const { data: ponIds } = usePonIds();
@@ -227,7 +235,7 @@ export function CustomersPage() {
             action={can('customers:create') && !q ? <Button onClick={() => navigate('/customers/new')}><Plus className="size-4" /> Add Customer</Button> : undefined}
           />
         ) : (
-          <div className={isFetching ? 'opacity-70 transition-opacity' : 'transition-opacity'}>
+          <div className={isPlaceholderData ? 'opacity-70 transition-opacity' : 'transition-opacity'}>
             {/* Desktop table */}
             <div className="hidden overflow-x-auto lg:block">
               <table className="w-full text-sm">
@@ -248,11 +256,9 @@ export function CustomersPage() {
                       </Th>
                     )}
                     <Th>Customer</Th>
-                    <Th>Package</Th>
-                    <Th>RADIUS / ONU</Th>
-                    <Th>Area</Th>
+                    <Th>RX power (dBm)</Th>
                     <Th>Expires</Th>
-                    <Th>Status</Th>
+                    <Th>ONU status</Th>
                     <Th />
                   </tr>
                 </thead>
@@ -286,19 +292,9 @@ export function CustomersPage() {
                           </div>
                         </div>
                       </Td>
-                      <Td>
-                        <p className="text-strong">{c.packageSpeed || <span className="text-muted">—</span>}</p>
-                        <p className="text-xs text-muted">
-                          <span className="num">{fmtMoney(c.monthlyFee)}</span>
-                        </p>
-                      </Td>
-                      <Td>
-                        <p className="num text-strong">{c.radiusId ?? '—'}</p>
-                        <p className="num text-xs text-muted">{c.onuSerial ?? '—'}</p>
-                      </Td>
-                      <Td className="text-muted-strong">{c.area ?? '—'}</Td>
+                      <Td><RxPower value={liveRx(c.onu)} /></Td>
                       <Td><ExpiryText date={c.expireDate} /></Td>
-                      <Td><StatusBadge status={c.status} /></Td>
+                      <Td><OnuState onu={c.onu} /></Td>
                       <Td align="right"><ChevronRight className="inline size-4 text-muted" /></Td>
                     </tr>
                   ))}
@@ -326,11 +322,11 @@ export function CustomersPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <p className="truncate font-medium text-strong">{c.name}</p>
-                        <StatusBadge status={c.status} />
+                        <OnuState onu={c.onu} />
                       </div>
                       <p className="num mt-0.5 text-xs text-muted">{c.customerCode} · {c.phone}</p>
                       <div className="mt-2 flex items-end justify-between gap-2 text-xs">
-                        <span className="text-muted-strong">{c.packageSpeed || '—'} · <span className="num">{fmtMoney(c.monthlyFee)}</span></span>
+                        <span className="text-muted">RX (dBm) <RxPower value={liveRx(c.onu)} /></span>
                         <ExpiryText date={c.expireDate} />
                       </div>
                     </div>

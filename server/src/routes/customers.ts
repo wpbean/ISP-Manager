@@ -14,7 +14,9 @@ import {
   quickCustomerBatchSchema,
   quickCustomerSchema,
   type BulkUpdateResult,
+  type CustomerListItem,
   type ImportResult,
+  type OnuStatus,
   type QuickAddResult,
 } from '@isp/shared';
 import type { Prisma } from '@prisma/client';
@@ -51,9 +53,14 @@ customersRouter.get('/', requirePermission('customers:read'), async (req, res) =
       orderBy: q.sort === 'customerCode' ? { seq: q.order } : { [q.sort]: q.order },
       skip: (q.page - 1) * q.pageSize,
       take: q.pageSize,
+      include: { onu: { select: { status: true, present: true, rxPower: true } } },
     }),
   ]);
-  res.json({ data: rows.map(serializeCustomer), meta: paginate(q.page, q.pageSize, total) });
+  const data = rows.map(({ onu, ...c }): CustomerListItem => ({
+    ...serializeCustomer(c),
+    onu: onu && { ...onu, status: onu.status as OnuStatus },
+  }));
+  res.json({ data, meta: paginate(q.page, q.pageSize, total) });
 });
 
 // ---- Map points (lightweight) --------------------------------------------

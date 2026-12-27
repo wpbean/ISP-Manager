@@ -74,6 +74,7 @@ Demo logins (after seed): `admin@isp.local / admin12345`; `manager@`, `tech@`, `
   expiry; the row decides (deleted = logged out at once, unused for `DEVICE_SESSION_IDLE_DAYS` = expired). Password change /
   reset or deactivation deletes the user's sessions. Web logins have no session (`JWT_EXPIRES_IN`).
 - **IdempotencyKey**: stored answer of a POST sent with an `Idempotency-Key` header (`middleware/idempotency.ts`), 24 h.
+- **OltSample**: CPU %, RAM %, temperature, online ONUs of an `Olt` at each successful sync (kept `OLT_HISTORY_DAYS` = 30). `Olt.health` JSON = latest `OltHealth`.
 - **Olt** / **OltOnu** (nav "OLT & ONUs", `/olts`): OLTs polled over **SNMP v1/v2c, read only — never add a SET**. Separate from the
   `FiberNode` OLTs of the network map. `community` is never returned by the API. `OltOnu.key` = table layout + SNMP row index;
   `customerId` is unique, `linkLocked` = linked / unlinked by hand (automatic matching skips it). See "OLT monitoring" below.
@@ -111,7 +112,7 @@ Currency is BDT (৳); business timezone `Asia/Dhaka` decides "today" and month 
 | `POST /auth/logout`, `GET /auth/sessions`, `DELETE /auth/sessions/:id` (own phones) | any |
 | `GET /sync` → `{ customers (without nid), network \| null }`, `ETag` / 304 — offline snapshot for the Android app | `customers:read` (`network` needs `network:read`) |
 | `GET /dashboard/stats` | `dashboard:read` |
-| `GET /customers?q&status&expiry=expired\|expiring\|valid&area&page&pageSize&sort&order` → `{ data, meta }` | `customers:read` |
+| `GET /customers?q&status&expiry=expired\|expiring\|valid&area&page&pageSize&sort&order` → `{ data, meta }` (rows include `onu` `{status, present, rxPower} \| null`, shown in the list) | `customers:read` |
 | `GET /customers/map`, `GET /customers/areas`, `GET /customers/:id` | `customers:read` |
 | `POST /customers` | `customers:create` |
 | `POST /customers/quick` `{status, customers:[{name,phone,radiusId?,pppoeUsername?,onuSerial?,ponId?,onuId?}]}` → `{created, failed:[{index,field,message}]}` (bulk quick add; address/packageSpeed saved as `""`, filled later) | `customers:create` |
@@ -128,7 +129,7 @@ Currency is BDT (৳); business timezone `Asia/Dhaka` decides "today" and month 
 | `GET /ledger/partners`, `GET /ledger/categories` | `ledger:read` or `ledger:write` |
 | `POST/PATCH/DELETE /ledger/entries[/:id]` (unsettled only) | `ledger:write` |
 | `POST/PATCH/DELETE /ledger/partners[/:id]`, `…/ledger/categories[/:id]` (used ones can only be deactivated), `POST /ledger/settlements` `{asOf?, note?}`, `DELETE /ledger/settlements/:id` (latest only) | `ledger:settle` |
-| `GET /olts`, `GET /olts/:id`, `GET /olts/:id/onus`, `GET /customers/:id/onu` → `CustomerOnu \| null` | `network:read` |
+| `GET /olts`, `GET /olts/:id`, `GET /olts/:id/onus`, `GET /olts/:id/history?hours` (1–720, default 24; ≤ ~200 averaged points, nulls = missing syncs), `GET /customers/:id/onu` → `CustomerOnu \| null` | `network:read` |
 | `POST /olts`, `PATCH/DELETE /olts/:id`, `POST /olts/test`, `POST /olts/:id/sync` (202, background: poll `syncing`), `PUT /olts/:id/onus/:onuId/customer` `{customerId \| null}`, `GET /olts/:id/snmp-report` (text) | `network:manage` |
 | `GET/POST/PATCH/DELETE /users` | `users:manage` |
 
@@ -140,6 +141,9 @@ Errors are always `{ error: { message, code, details? } }` with proper HTTP stat
 
 - `profiles.ts` = ONU table layouts per vendor (data only: OIDs, index → position, parsers in `values.ts`); `snmp.ts` client;
   `read.ts` detection + table reading; `sync.ts` saving, customer matching, schedule (`syncDueOlts`, every minute, in-process lock).
+- `health.ts` = condition of the OLT itself (`OltHealth`: CPU, RAM, temperature, firmware, fan / power, PON + uplink optics, interfaces), OIDs per
+  `Profile.family`, standard MIBs as fallback. Best effort: a missing value is null and never fails a sync. Traffic = 64-bit counter difference
+  between two syncs (`Olt.counters`, never returned). Warning levels: `OLT_LIMITS` (shared). Web: `OltStats.tsx`, `LineTrend.tsx`.
 - The brand only sets the probing order; every known layout is probed. DBC / DM have no published MIB and rely on this. To support
   a new model, take the OIDs from its SNMP report (OLT page → "SNMP report") and add a `Profile`.
 - Customer matching: ONU serial / MAC (`canonicalId`), then PON + ONU ID for customers without a serial whose `oltName` equals the
@@ -148,7 +152,8 @@ Errors are always `{ error: { message, code, details? } }` with proper HTTP stat
   serial and model are only filled when empty (links made by hand: the ONU's serial wins).
 - Linking by hand (`linkOnu`) moves the ONU's details to the customer and clears them from the previous one; unlinking clears them.
   Web: `LinkedOnu` + `OnuPickerModal` on the customer form (applied on save) and detail page, "Link customer" in the ONU list. The customer
-  form has no manual ONU / PON / OLT / signal inputs and never sends those fields; Quick add, Bulk edit and CSV import still accept them.
+  form has no manual ONU / PON / OLT / signal inputs and never sends those fields. Quick add has a
+  "Link ONU" picker per row instead (linked after the customers are created; `POST /customers/quick` still accepts the fields for the app); Bulk edit and CSV import still accept them.
 - A failed sync keeps the previous list. ONUs gone from the OLT are deleted, or kept with `present = false` when linked.
 
 ## Conventions

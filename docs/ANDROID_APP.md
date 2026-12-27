@@ -147,7 +147,7 @@ A technician's PATCH containing **any** other field is rejected as a whole: send
 | Call | Notes |
 |---|---|
 | `GET /customers/:id` | Full record including `nid`. Load it before editing |
-| `GET /customers?q&status&expiry&area&ponId&page&pageSize&sort&order` | Paged; normally the snapshot is enough |
+| `GET /customers?q&status&expiry&area&ponId&page&pageSize&sort&order` | Paged; normally the snapshot is enough. Each row also has `onu` `{status, present, rxPower}` \| `null` — live state of the linked ONU (not in the snapshot) |
 | `GET /customers/areas` → `string[]` | Area suggestions |
 | `POST /customers` | `customerSchema`. Required: name, phone, address, packageSpeed, monthlyFee |
 | `POST /customers/quick` `{ status, customers: [{ name, phone, radiusId?, pppoeUsername?, onuSerial?, ponId?, onuId? }] }` | → `{ created: [{ index, id, customerCode, name }], failed: [{ index, field?, message }] }`. **Failures come with a 2xx status**: check `failed` |
@@ -220,7 +220,8 @@ taken the port meanwhile.
 ### OLTs and ONUs (optional, online only)
 
 `GET /olts` → `Olt[]`, `GET /olts/:id/onus` → `Onu[]` (`network:read`): status, signal, distance and linked customer of every ONU, as of
-`lastSyncAt`. `POST /olts/:id/sync` (`network:manage`) answers 202 at once; poll `GET /olts/:id` until `syncing` is false, then read
+`lastSyncAt`. `Olt.health` (null before the first sync, every value may be null) has CPU, RAM, temperature, optics and interfaces;
+`GET /olts/:id/history?hours=24` → `OltHistoryPoint[]` for charts. `POST /olts/:id/sync` (`network:manage`) answers 202 at once; poll `GET /olts/:id` until `syncing` is false, then read
 `lastError`. `PUT /olts/:id/onus/:onuId/customer` `{ customerId | null }` links or unlinks:
 the customer's ONU serial, model, PON / ONU ID and signal are set from the ONU, and cleared when unlinked. `GET /customers/:id/onu` →
 `Onu & { olt: { id, name } } | null` (`network:read`) is the linked ONU of a customer. Not part of `/sync`; linked customers get their

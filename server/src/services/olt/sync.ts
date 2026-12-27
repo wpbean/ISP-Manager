@@ -1,9 +1,10 @@
 import { Prisma, type Customer, type Olt as DbOlt, type OltOnu } from '@prisma/client';
-import type { CustomerOnu, Olt, Onu, OnuStatus, OltTestResult, OltVendor, SnmpVersion } from '@isp/shared';
-import { RX_WEAK_DBM } from '@isp/shared';
+import type { CustomerOnu, Olt, OltHealth, OltHistoryPoint, Onu, OnuStatus, OltTestResult, OltVendor, SnmpVersion } from '@isp/shared';
+import { OLT_HISTORY_DAYS, RX_WEAK_DBM } from '@isp/shared';
 import { prisma } from '../../lib/prisma';
 import { HttpError } from '../../lib/http';
 import { detectProfiles, readOnus, readSystem, type OnuRow, type SystemInfo } from './read';
+import { readHealth, type Counters } from './health';
 import type { Field } from './profiles';
 import { SnmpClient, type SnmpTarget } from './snmp';
 import { canonicalId, text } from './values';
@@ -19,11 +20,12 @@ export const isSyncing = (id: string) => running.has(id);
 const EMPTY_COUNTS = { total: 0, online: 0, offline: 0, weak: 0, unlinked: 0 };
 
 export function serializeOlt(o: DbOlt, counts: Olt['counts'] = EMPTY_COUNTS): Olt {
-  const { community: _secret, updatedAt: _u, ...rest } = o;
+  const { community: _secret, updatedAt: _u, counters: _c, ...rest } = o;
   return {
     ...rest,
     vendor: o.vendor as OltVendor,
     snmpVersion: o.snmpVersion as SnmpVersion,
+    health: o.health as unknown as OltHealth | null,
     syncing: isSyncing(o.id),
     lastAttemptAt: o.lastAttemptAt?.toISOString() ?? null,
     lastSyncAt: o.lastSyncAt?.toISOString() ?? null,
@@ -75,7 +77,7 @@ export async function testOlt(target: SnmpTarget & { vendor: string }): Promise<
 
 // ---- SNMP report ------------------------------------------------------------------
 /** Subtrees where some vendors publish logins and SNMP communities. */
-const SECRET = /^1\.3\.6\.1\.4\.1\.(50224\.3\.1\.(1|5)|17409\.2\.3\.4\.1\.1\.2[34])(\.|$)/;
+const SECRET = /^1\.3\.6\.1\.4\.1\.(50224\.3\.1\.(1|5)|17409\.2\.3\.4\.1\.1\.2[34]|37950\.1\.1\.5\.10\.12\.(7|19))(\.|$)/;
 
 /** Sample of everything the vendor tree contains (first rows of each column), to add support for unknown models. */
 export async function snmpReport(olt: DbOlt): Promise<string> {
@@ -149,13 +151,16 @@ async function runSync(id: string) {
       rows.push(...r.rows);
       r.missing.forEach((f) => missing.add(f));
     }
+    const { health, counters } = await readHealth(client, profiles[0]!.family, sys.uptime, olt.counters as Counters | null);
     await saveOnus(olt, rows, missing);
     const now = new Date();
     // updateMany: the OLT may have been deleted meanwhile.
-    await prisma.olt.updateMany({
+    const { count } = await prisma.olt.updateMany({
       where: { id },
       data: {
         ...sys,
+        health: health as unknown as Prisma.InputJsonValue,
+        counters: counters ?? Prisma.DbNull,
         detected: profiles.map((p) => p.label).join(' + '),
         lastAttemptAt: now,
         lastSyncAt: now,
@@ -163,6 +168,7 @@ async function runSync(id: string) {
         lastWarning: missing.size ? `The OLT did not return: ${[...missing].join(', ')}. The previous values are shown.` : null,
       },
     });
+    if (count) await saveSample(id, now, health, rows.filter((r) => r.status === 'ONLINE').length);
   } catch (e) {
     if (!(e instanceof HttpError)) console.error(`OLT sync ${olt.name}`, e);
     await prisma.olt.updateMany({
@@ -172,6 +178,54 @@ async function runSync(id: string) {
   } finally {
     client.close();
   }
+}
+
+async function saveSample(oltId: string, at: Date, { cpu, memory, temperature }: OltHealth, online: number) {
+  await prisma.oltSample.create({ data: { oltId, at, cpu, memory, temperature, online } });
+  await prisma.oltSample.deleteMany({ where: { oltId, at: { lt: new Date(at.getTime() - OLT_HISTORY_DAYS * 86_400_000) } } });
+}
+
+const MAX_POINTS = 200;
+
+/** Samples of the last `hours`, averaged to at most ~200 points, with an empty point where syncs are missing. */
+export async function oltHistory(oltId: string, syncIntervalMin: number, hours: number): Promise<OltHistoryPoint[]> {
+  const range = hours * 3_600_000;
+  const samples = await prisma.oltSample.findMany({
+    where: { oltId, at: { gte: new Date(Date.now() - range) } },
+    orderBy: { at: 'asc' },
+    select: { at: true, cpu: true, memory: true, temperature: true, online: true },
+  });
+  const width = samples.length > MAX_POINTS ? range / MAX_POINTS : 0;
+  const groups: (typeof samples)[] = [];
+  let slot = NaN;
+  for (const s of samples) {
+    const n = width ? Math.floor(s.at.getTime() / width) : NaN;
+    if (n === slot) groups.at(-1)!.push(s);
+    else groups.push([s]);
+    slot = n;
+  }
+  const avg = (g: typeof samples, k: 'cpu' | 'memory' | 'temperature') => {
+    const v = g.map((s) => s[k]).filter((x) => x != null);
+    return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10 : null;
+  };
+  const gap = syncIntervalMin ? Math.max(width, syncIntervalMin * 60_000) * 2.5 : Infinity;
+  const out: OltHistoryPoint[] = [];
+  let prev: number | null = null;
+  for (const g of groups) {
+    const at = g.at(-1)!.at.getTime();
+    if (prev != null && g[0]!.at.getTime() - prev > gap) {
+      out.push({ at: new Date((prev + at) / 2).toISOString(), cpu: null, memory: null, temperature: null, online: null });
+    }
+    out.push({
+      at: new Date(at).toISOString(),
+      cpu: avg(g, 'cpu'),
+      memory: avg(g, 'memory'),
+      temperature: avg(g, 'temperature'),
+      online: Math.min(...g.map((s) => s.online)),
+    });
+    prev = at;
+  }
+  return out;
 }
 
 const identity = (o: { serial?: string | null; mac?: string | null }) => {

@@ -4,6 +4,7 @@ import {
   CUSTOMER_STATUSES,
   FIBER_NODE_TYPES,
   LEDGER_DIRECTIONS,
+  OLT_HISTORY_DAYS,
   OLT_VENDORS,
   PAYMENT_METHODS,
   ROLES,
@@ -475,6 +476,8 @@ export const oltTestSchema = z.object({
   community: z.string().max(128).optional(),
 });
 export type OltTestInput = z.input<typeof oltTestSchema>;
+
+export const oltHistorySchema = z.object({ hours: z.coerce.number().int().min(1).max(OLT_HISTORY_DAYS * 24).default(24) });
 
 /** Link an ONU to a customer; null = unlink and do not match it automatically again. */
 export const onuLinkSchema = z.object({ customerId: z.string().min(1).nullable() });

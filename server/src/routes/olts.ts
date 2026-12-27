@@ -1,9 +1,9 @@
 import { Router } from 'express';
-import { oltCreateSchema, oltTestSchema, oltUpdateSchema, onuLinkSchema } from '@isp/shared';
+import { oltCreateSchema, oltHistorySchema, oltTestSchema, oltUpdateSchema, onuLinkSchema } from '@isp/shared';
 import { prisma } from '../lib/prisma';
 import { badRequest, notFound } from '../lib/http';
 import { requirePermission } from '../middleware/auth';
-import { isSyncing, linkOnu, listOlts, onuInclude, serializeOnu, snmpReport, startSync, testOlt } from '../services/olt/sync';
+import { isSyncing, linkOnu, listOlts, oltHistory, onuInclude, serializeOnu, snmpReport, startSync, testOlt } from '../services/olt/sync';
 
 /** OLTs polled over SNMP (read only) and their ONUs. */
 export const oltsRouter = Router();
@@ -68,6 +68,13 @@ oltsRouter.post('/:id/sync', manage, async (req, res) => {
   await one(id);
   if (!isSyncing(id)) startSync(id);
   res.status(202).json({ data: await one(id) });
+});
+
+/** CPU, RAM, temperature and online ONUs over time: one sample per successful sync. */
+oltsRouter.get('/:id/history', read, async (req, res) => {
+  const { hours } = oltHistorySchema.parse(req.query);
+  const olt = await one(String(req.params.id));
+  res.json({ data: await oltHistory(olt.id, olt.syncIntervalMin, hours) });
 });
 
 oltsRouter.get('/:id/onus', read, async (req, res) => {

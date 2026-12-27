@@ -285,3 +285,14 @@ export const ONU_STATUS_LABELS: Record<OnuStatus, string> = {
 /** RX power (dBm) below these is weak / poor. */
 export const RX_WEAK_DBM = -25;
 export const RX_POOR_DBM = -27;
+/** Above this the ONU's receiver is overloaded. */
+export const RX_STRONG_DBM = -8;
+
+/** OLT condition: from `warn` on it is worth a look, from `high` on it needs action. CPU / RAM in %, temperature in °C. */
+export const OLT_LIMITS = {
+  cpu: { warn: 80, high: 90 },
+  memory: { warn: 80, high: 90 },
+  temperature: { warn: 60, high: 70 },
+} as const;
+/** One sample per sync is kept this long. */
+export const OLT_HISTORY_DAYS = 30;

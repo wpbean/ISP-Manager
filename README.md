@@ -55,7 +55,6 @@ cp web/.env.example web/.env
 | Variable | Description |
 |---|---|
 | `VITE_API_URL` | API base URL. Leave it empty in dev, because Vite proxies `/api` to `localhost:4000` |
-| `VITE_OLT_OPTICAL_URL` | OLT panel link for ONU optical info; `{ponId}` and `{onuId}` are filled in |
 | `VITE_RADIUS_CLIENT_URL` | RADIUS panel link for a customer; `{radiusId}` is filled in |
 
 ### 5. Migrate and seed
