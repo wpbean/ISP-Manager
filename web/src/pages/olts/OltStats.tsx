@@ -1,12 +1,12 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { clsx } from 'clsx';
 import { BarChart3, Cpu, MemoryStick, Router, Table2, Thermometer } from 'lucide-react';
-import { RX_POOR_DBM, RX_STRONG_DBM, RX_WEAK_DBM, type Olt, type OltHistoryPoint, type OltOptic, type Onu } from '@isp/shared';
+import { OLT_LIMITS, RX_POOR_DBM, RX_STRONG_DBM, RX_WEAK_DBM, type Olt, type OltHistoryPoint, type OltOptic, type Onu } from '@isp/shared';
 import { fmtDateTime } from '@/lib/format';
 import { useOltHistory } from '@/lib/queries';
 import { LineTrend } from '@/components/LineTrend';
-import { Card, CardHeader, Skeleton, Td, Th } from '@/components/ui';
-import { HealthLevel, RxPower, ponOf } from './shared';
+import { Badge, Card, CardHeader, Skeleton, Td, Th } from '@/components/ui';
+import { RxPower, ponOf } from './shared';
 
 const RANGES = [
   { hours: 24, label: '24 hours' },
@@ -32,7 +32,7 @@ function Segmented<T extends string | number>({ label, value, onChange, items }:
   );
 }
 
-/** CPU, RAM, temperature and online ONUs: latest value and trend. */
+/** CPU, RAM, temperature and online ONUs: latest value, how close it is to its limit, and the trend once there are two syncs to draw. */
 export function OltStats({ olt }: { olt: Olt }) {
   const [hours, setHours] = useState(24);
   const [view, setView] = useState<'chart' | 'table'>('chart');
@@ -40,41 +40,53 @@ export function OltStats({ olt }: { olt: Olt }) {
   const points = data ?? [];
   const to = dataUpdatedAt || Date.now();
   const h = olt.health;
-  const chart = { points, from: to - hours * 3_600_000, to, loading: isLoading, failed: isError };
+  const { online, total } = olt.counts;
+  const samples = points.filter((p) => p.online != null).length;
+  // An OLT added today has nothing to choose from until its second sync.
+  const controls = samples > 1 || hours !== 24 || view === 'table' || to - Date.parse(olt.createdAt) > 24 * 3_600_000;
+  const chart = { points, from: to - hours * 3_600_000, to, loading: isLoading };
   const percent = (n: number) => `${n}%`;
+  const celsius = (n: number) => `${n} °C`;
   const top = (k: Metric) => Math.max(0, ...points.map((p) => p[k] ?? 0));
+  const note = isLoading || samples > 1 ? null : isError ? 'The history could not be loaded.' : controls ? 'Not enough syncs in this period to draw a trend.' : 'Trends appear after the next sync.';
 
   return (
     <section className="space-y-4" aria-label="Statistics">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold text-strong">Statistics</h2>
-        <div className="flex flex-wrap gap-2">
-          <Segmented label="Period" value={hours} onChange={setHours} items={RANGES.map((r) => ({ value: r.hours, label: r.label }))} />
-          <Segmented
-            label="View"
-            value={view}
-            onChange={setView}
-            items={[
-              { value: 'chart', label: <><BarChart3 className="size-3.5" /> Chart</> },
-              { value: 'table', label: <><Table2 className="size-3.5" /> Table</> },
-            ]}
-          />
+      <div className="flex min-h-8 flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-baseline gap-x-3">
+          <h2 className="text-lg font-semibold text-strong">Statistics</h2>
+          {view === 'chart' && note && <p className="text-[13px] text-muted">{note}</p>}
         </div>
+        {controls && (
+          <div className="flex flex-wrap gap-2">
+            <Segmented label="Period" value={hours} onChange={setHours} items={RANGES.map((r) => ({ value: r.hours, label: r.label }))} />
+            <Segmented
+              label="View"
+              value={view}
+              onChange={setView}
+              items={[
+                { value: 'chart', label: <><BarChart3 className="size-3.5" /> Chart</> },
+                { value: 'table', label: <><Table2 className="size-3.5" /> Table</> },
+              ]}
+            />
+          </div>
+        )}
       </div>
       {view === 'chart' ? (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <StatCard {...chart} metric="cpu" title="CPU load" icon={<Cpu className="size-5" />} value={h?.cpu} big={<HealthLevel kind="cpu" value={h?.cpu} />} format={percent} max={100} />
-          <StatCard {...chart} metric="memory" title="RAM used" icon={<MemoryStick className="size-5" />} value={h?.memory} big={<HealthLevel kind="memory" value={h?.memory} />} format={percent} max={100} />
-          <StatCard {...chart} metric="temperature" title="Temperature" icon={<Thermometer className="size-5" />} value={h?.temperature} big={<HealthLevel kind="temperature" value={h?.temperature} />} format={(n) => `${n} °C`} max={Math.max(80, Math.ceil(top('temperature') / 20) * 20)} />
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <StatCard {...chart} metric="cpu" title="CPU load" icon={<Cpu className="size-4" />} value={h?.cpu} unit="%" level={levelOf('cpu', h?.cpu)} hint={`Warning from ${OLT_LIMITS.cpu.warn}%`} format={percent} max={100} />
+          <StatCard {...chart} metric="memory" title="RAM used" icon={<MemoryStick className="size-4" />} value={h?.memory} unit="%" level={levelOf('memory', h?.memory)} hint={`Warning from ${OLT_LIMITS.memory.warn}%`} format={percent} max={100} />
+          <StatCard {...chart} metric="temperature" title="Temperature" icon={<Thermometer className="size-4" />} value={h?.temperature} unit=" °C" level={levelOf('temperature', h?.temperature)} hint={`Warning from ${OLT_LIMITS.temperature.warn} °C`} format={celsius} max={Math.max(80, Math.ceil(Math.max(top('temperature'), h?.temperature ?? 0) / 20) * 20)} />
           <StatCard
             {...chart}
             metric="online"
             title="ONUs online"
-            icon={<Router className="size-5" />}
-            value={olt.lastSyncAt ? olt.counts.online : null}
-            big={<><span className="num">{olt.counts.online}</span><span className="num text-base font-medium text-muted"> / {olt.counts.total}</span></>}
+            icon={<Router className="size-4" />}
+            value={olt.lastSyncAt ? online : null}
+            unit={` / ${total}`}
+            hint={total ? `${Math.floor((online / total) * 100)}% of ONUs online` : 'No ONUs on this OLT'}
             format={(n) => `${n} online`}
-            max={Math.max(top('online'), olt.counts.total, 1)}
+            max={Math.max(top('online'), total, 1)}
           />
         </div>
       ) : (
@@ -100,49 +112,60 @@ export function OltStats({ olt }: { olt: Olt }) {
   );
 }
 
-function StatCard({ metric, title, icon, value, big, points, from, to, loading, failed, format, max }: {
+const LEVELS = {
+  normal: { label: 'Normal', tone: 'up', bar: 'bg-up' },
+  warn: { label: 'High', tone: 'warn', bar: 'bg-warn' },
+  high: { label: 'Too high', tone: 'down', bar: 'bg-down' },
+} as const;
+type Level = keyof typeof LEVELS;
+const levelOf = (kind: keyof typeof OLT_LIMITS, value: number | null | undefined): Level | undefined =>
+  value == null ? undefined : value >= OLT_LIMITS[kind].high ? 'high' : value >= OLT_LIMITS[kind].warn ? 'warn' : 'normal';
+
+function StatCard({ metric, title, icon, value, unit, level, hint, points, from, to, loading, format, max }: {
   metric: Metric;
   title: string;
   icon: ReactNode;
   value: number | null | undefined;
-  big: ReactNode;
+  unit: string;
+  /** Shown as a word next to the title; left out when the metric has no limit. */
+  level?: Level;
+  hint: string;
   points: OltHistoryPoint[];
   from: number;
   to: number;
   loading: boolean;
-  failed: boolean;
   format: (n: number) => string;
+  /** Full meter and top of the chart. */
   max: number;
 }) {
   const data = useMemo(() => points.map((p) => ({ at: Date.parse(p.at), value: p[metric] })), [points, metric]);
   const values = data.flatMap((d) => (d.value == null ? [] : [d.value]));
   const known = value != null;
   return (
-    <Card className="p-5">
-      <div className="flex items-center justify-between">
-        <h3 className="text-[13px] font-medium text-muted">{title}</h3>
-        <span className="text-muted">{icon}</span>
+    <Card className="min-w-0 p-5">
+      <div className="flex h-8 items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-muted-strong">{icon}</span>
+          <h3 className="truncate text-[13px] font-medium text-muted-strong">{title}</h3>
+        </div>
+        {level && <Badge tone={LEVELS[level].tone} dot>{LEVELS[level].label}</Badge>}
       </div>
-      {!known && !values.length ? (
-        <p className="py-10 text-sm text-muted">Not reported by this OLT.</p>
-      ) : (
-        <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-center">
-          <div className="shrink-0 sm:w-32">
-            <p className="text-[32px] leading-none font-bold tracking-tight text-strong">{known ? big : '—'}</p>
-            {values.length > 1 && (
-              <dl className="num mt-3 space-y-1 text-xs text-muted">
-                <div className="flex gap-1.5"><dt>Lowest</dt><dd className="text-muted-strong">{format(Math.min(...values))}</dd></div>
-                <div className="flex gap-1.5"><dt>Highest</dt><dd className="text-muted-strong">{format(Math.max(...values))}</dd></div>
-              </dl>
-            )}
-          </div>
-          {loading ? (
-            <Skeleton className="h-[150px] flex-1" />
-          ) : values.length > 1 ? (
-            <div className="min-w-0 flex-1"><LineTrend data={data} from={from} to={to} format={format} max={max} /></div>
-          ) : (
-            <p className="flex h-[150px] flex-1 items-center justify-center text-center text-sm text-muted">{failed ? 'The history could not be loaded.' : 'The chart fills with every sync.'}</p>
-          )}
+      <p className="num mt-4 h-[34px] text-[32px] leading-none font-bold tracking-tight whitespace-nowrap text-strong">
+        {known ? <>{value}<span className="text-base font-medium tracking-normal text-muted">{unit}</span></> : <span className="text-muted">—</span>}
+      </p>
+      <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-surface-3" aria-hidden>
+        {known && <div className={clsx('h-full rounded-full', LEVELS[level ?? 'normal'].bar)} style={{ width: `${Math.min(100, (value / max) * 100)}%` }} />}
+      </div>
+      <p className="num mt-2 text-xs text-muted">{known ? hint : 'Not reported by this OLT'}</p>
+      {loading ? (
+        <Skeleton className="mt-5 h-[120px]" />
+      ) : values.length > 1 && (
+        <div className="mt-5 border-t border-hairline pt-4">
+          <LineTrend data={data} from={from} to={to} format={format} max={max} height={120} />
+          <dl className="num mt-3 flex flex-wrap justify-between gap-x-3 text-xs text-muted">
+            <div className="flex gap-1.5"><dt>Lowest</dt><dd className="text-muted-strong">{Math.min(...values)}{metric !== 'online' && unit}</dd></div>
+            <div className="flex gap-1.5"><dt>Highest</dt><dd className="text-muted-strong">{Math.max(...values)}{metric !== 'online' && unit}</dd></div>
+          </dl>
         </div>
       )}
     </Card>
