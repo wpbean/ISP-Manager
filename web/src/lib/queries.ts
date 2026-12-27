@@ -357,6 +357,15 @@ export function useInsertBox() {
   });
 }
 
+/** Turn a core leaving a TJ box around and feed a splitter inside that box from it. */
+export function useFeedSplitter() {
+  const t = useTracked();
+  return useMutation({
+    mutationFn: ({ linkId, splitterId }: { linkId: string; splitterId: string }) =>
+      t.track(`Feed ${t.nodeName(splitterId)}`, async () => (await api.post<{ data: FiberLink }>(`/network/links/${linkId}/feed-splitter`, { splitterId })).data.data),
+  });
+}
+
 export function useDeleteLink() {
   const t = useTracked();
   return useMutation({

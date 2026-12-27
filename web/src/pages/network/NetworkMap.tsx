@@ -191,7 +191,8 @@ export function NetworkMap({ net, ix, selection, onSelect, canManage, placing, o
 
         {/* Cables — one line per physical cable; its cores share the route. */}
         {cables.map((cores) => {
-          const l = cores[0]!;
+          // While drawing, follow the edited core: its cable mates may run the other way.
+          const l = cores.find((c) => c.id === route?.linkId) ?? cores[0]!;
           const a = nodePos(ix, ix.nodes.get(l.fromNodeId));
           const b = nodePos(ix, ix.nodes.get(l.toNodeId));
           if (!a || !b) return null;

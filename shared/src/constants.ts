@@ -182,9 +182,15 @@ export const markLength = (start: number | null | undefined, end: number | null 
  */
 export const CABLE_SHARED_FIELDS = ['coreCount', 'length', 'startMark', 'endMark', 'path'] as const;
 
-/** Key grouping cores into one physical cable (null when the core has no cable ID). */
+/** Start of every `cableKey` between two devices, whichever way the cores run. */
+export const cablePairKey = (a: string, b: string) => (a < b ? `${a}>${b}>` : `${b}>${a}>`);
+
+/**
+ * Key grouping cores into one physical cable (null when the core has no cable ID). Cores of one cable
+ * can carry light in opposite directions, so the direction of the core does not matter.
+ */
 export const cableKey = (l: { fromNodeId: string; toNodeId: string; cableCode: string | null }) =>
-  l.cableCode?.trim() ? `${l.fromNodeId}>${l.toNodeId}>${l.cableCode.trim()}` : null;
+  l.cableCode?.trim() ? `${cablePairKey(l.fromNodeId, l.toNodeId)}${l.cableCode.trim()}` : null;
 
 export const CABLE_CORE_COUNTS = [1, 2, 4, 6, 8, 12, 24, 48, 96] as const;
 

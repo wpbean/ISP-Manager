@@ -15,6 +15,7 @@ import { autoLayout, displayHeight, nestBox, Schematic, type LinkDraft, type Sch
 import { currentPosition, NetworkMap } from './NetworkMap';
 import { COMPACT_QUERY, TOUCH_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { CustomerInspector, LinkInspector, NewLinkModal, NODE_ICON, NodeInspector, Overview } from './Inspector';
+import { FeedSplitterModal, type FeedDraft } from './FeedSplitterModal';
 import { DND_TYPE, type Selection } from './types';
 
 type View = 'schematic' | 'map';
@@ -56,6 +57,7 @@ export function NetworkBuilderPage() {
   const [view, setView] = useState<View>(params.get('view') === 'map' ? 'map' : 'schematic');
   const [selection, setSelection] = useState<Selection | null>(null);
   const [draft, setDraft] = useState<LinkDraft | null>(null);
+  const [feeding, setFeeding] = useState<FeedDraft | null>(null);
   const [placing, setPlacing] = useState<FiberNode | null>(null);
   /** Cable route being edited on the map: draft bend points plus earlier drafts for Undo. */
   const [route, setRoute] = useState<{ link: FiberLink; points: LatLng[]; past: LatLng[][] } | null>(null);
@@ -494,6 +496,7 @@ export function NetworkBuilderPage() {
               canManage={canManage}
               compact={compact}
               onConnect={setDraft}
+              onFeedSplitter={setFeeding}
               onCreateAt={(type, pos, boxId) => create(type, { pos, boxId })}
               onMoved={(p) => p.length && savePositions.mutate(p, { onError: (e) => toast.error(errorMessage(e)) })}
               expanded={expanded}
@@ -640,6 +643,7 @@ export function NetworkBuilderPage() {
               onPickOnMap={startPlacing}
               onAddSplitter={addSplitter}
               onConnect={setDraft}
+              onFeedSplitter={setFeeding}
             />
           ) : selLink ? (
             <LinkInspector
@@ -668,6 +672,15 @@ export function NetworkBuilderPage() {
         </Card>
       </div>
 
+      <FeedSplitterModal
+        draft={feeding}
+        ix={ix}
+        onClose={() => setFeeding(null)}
+        onDone={(id) => {
+          setFeeding(null);
+          setSelection({ kind: 'node', id });
+        }}
+      />
       <NewLinkModal
         draft={draft}
         ix={ix}

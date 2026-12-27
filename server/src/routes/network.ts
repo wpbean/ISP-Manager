@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   DEFAULT_BOX_PORTS,
   fiberAssignSchema,
+  fiberFeedSplitterSchema,
   fiberInsertBoxSchema,
   markLength,
   fiberLinkCreateSchema,
@@ -17,8 +18,10 @@ import { requirePermission } from '../middleware/auth';
 import {
   assertBox,
   assertCoreFits,
+  assertNoLoop,
   assertPortsFit,
   cableSiblings,
+  feedSplitterFromCore,
   insertBoxIntoCable,
   assertUniqueName,
   loadNetwork,
@@ -137,6 +140,7 @@ networkRouter.patch('/links/:id', manage, async (req, res) => {
     const from = await prisma.fiberNode.findUnique({ where: { id: cur.fromNodeId } });
     if (!from) throw notFound('Node');
     await validateSplice(from, data.spliceIn ?? null, id);
+    await assertNoLoop(cur.fromNodeId, data.spliceIn ?? null, cur.toNodeId, cur.toPort);
   } else delete data.spliceIn;
   const cableCode = data.cableCode !== undefined ? data.cableCode : cur.cableCode;
   const siblings = await cableSiblings({ ...cur, cableCode }, id);
@@ -172,6 +176,12 @@ networkRouter.patch('/links/:id', manage, async (req, res) => {
 networkRouter.post('/links/:id/insert-box', manage, async (req, res) => {
   const data = fiberInsertBoxSchema.parse(req.body);
   res.status(201).json({ data: await insertBoxIntoCable(String(req.params.id), data) });
+});
+
+/** Turn a core around that is drawn leaving a TJ box, and feed a splitter inside that box from it. */
+networkRouter.post('/links/:id/feed-splitter', manage, async (req, res) => {
+  const { splitterId } = fiberFeedSplitterSchema.parse(req.body);
+  res.status(201).json({ data: await feedSplitterFromCore(String(req.params.id), splitterId) });
 });
 
 networkRouter.delete('/links/:id', manage, async (req, res) => {

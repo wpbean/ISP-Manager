@@ -180,8 +180,9 @@ Rules:
   the right. Splitter: `splitterRatio` `1:N` = N outputs, and `boxId` = the TJ box it sits in.
 - **A splitter has no GPS of its own**; the server clears it. Its position is its box's: always use `nodePos(ix, node)`.
 - **Link = one fiber core**, not one cable. Links with the same `cableCode` between the same two nodes are one physical cable:
-  draw one line and list its cores (`cableCores`). `coreCount`, `length`, `startMark`, `endMark` and `path` are shared; the
-  server copies them to every core.
+  draw one line and list its cores (`cableCores`). Cores of one cable **can run in opposite directions**: compare `fromNodeId`,
+  and use `flipRun` to see marks / `path` from the other end. `coreCount`, `length`, `startMark`, `endMark` and `path` are shared; the
+  server copies them to every core (mirrored on cores running the other way).
 - `fromPort` is always set. `toPort` is the splice position when the target is a TJ box, otherwise null.
 - **Splice:** for a core leaving a TJ box, `spliceIn` is the In position it is joined to (any position, any color);
   `null` = not spliced, so nothing behind it has signal from the OLT.
@@ -201,6 +202,7 @@ Rules:
 | `PATCH /network/links/:id` | The ends are fixed: to re-route, delete and add again. `spliceIn` and `path` can change |
 | `DELETE /network/links/:id` | One core only |
 | `POST /network/links/:id/insert-box` | `{ boxId }` or `{ newBox: { name, latitude, longitude, cablePorts, posX, posY } }`, plus `wholeCable` (default true), `mark`, `lengthToBox`. Cuts the cable and splices a TJ box in. → `{ data: { box, links } }` |
+| `POST /network/links/:id/feed-splitter` | `{ splitterId }`. For a core drawn **leaving** a TJ box that really brings light back to it: reverses the core through the spliced boxes and feeds a splitter inside that box from it. Check `planTurnCore(ix, link)` first (`{ error }` when impossible). 201 → `{ data: link }` |
 | `POST /network/assignments` | `{ customerId, nodeId, port }`: connect to a splitter output. Also moves an already connected customer. 204 |
 | `DELETE /network/assignments/:customerId` | Disconnect. 204 |
 

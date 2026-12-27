@@ -28,6 +28,7 @@ import { useTheme } from '@/lib/theme';
 import { coreTag, fiberHex, fmtLength, fmtMarks, nodePos, outputPorts, type NetIndex } from '@isp/shared';
 import { STATUS_COLORS } from '@/components/MapTiles';
 import { TOUCH_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
+import type { FeedDraft } from './FeedSplitterModal';
 import { DND_TYPE, type Selection } from './types';
 
 // Fixed geometry so customer leaves line up with splitter port rows.
@@ -516,11 +517,21 @@ function roundedPath(pts: [number, number][], r = 6): string {
 }
 
 /**
- * Cable inside an expanded TJ box (box Out N → nested splitter, or nested splitter → nested splitter).
+ * Cable inside an expanded TJ box (box Out N → nested splitter, nested splitter → nested splitter or → box In N).
  * Routed like a cable tray: right gutter → gap above the target splitter → left gutter → splitter input,
- * so it never leaves the box or crosses a splitter.
+ * so it never crosses a splitter.
  */
-type InternalEdgeT = Edge<{ color: string | null; fromBox: boolean; lane: number; title: string }, 'internal'>;
+type InternalEdgeT = Edge<
+  {
+    color: string | null;
+    fromBox: boolean;
+    lane: number;
+    title: string;
+    /** Nested splitter output back into its own box (In N): how far the port sits below the splitter's top. */
+    rise?: number;
+  },
+  'internal'
+>;
 
 const LANES = [0, -3, 3];
 
@@ -528,10 +539,12 @@ function InternalEdge({ id, sourceX, sourceY, targetX, targetY, data, selected }
   const lane = LANES[(data?.lane ?? 0) % LANES.length];
   // Box edges, recovered from the handle positions.
   const boxRight = data?.fromBox ? sourceX - HANDLE_R : sourceX - HANDLE_R + NEST_INSET;
-  const boxLeft = targetX + HANDLE_R - NEST_INSET;
+  const toBox = data?.rise != null;
+  const boxLeft = targetX + HANDLE_R - (toBox ? 0 : NEST_INSET);
   const rx = boxRight - NEST_INSET / 2 + lane;
-  const lx = boxLeft + NEST_INSET / 2 - lane;
-  const gapY = targetY - HEADER_H / 2 - NEST_GAP / 2;
+  // Into the box's own In N: pass outside the left edge, clear of the port numbers.
+  const lx = toBox ? boxLeft - 14 + lane : boxLeft + NEST_INSET / 2 - lane;
+  const gapY = (toBox ? sourceY - data!.rise! : targetY - HEADER_H / 2) - NEST_GAP / 2;
   const path = roundedPath([
     [sourceX, sourceY],
     [rx, sourceY],
@@ -664,7 +677,8 @@ function buildEdges(net: FiberNetwork, ix: NetIndex, sel: Selection | null, expa
     const to = ix.nodes.get(l.toNodeId);
     const parts = [l.cableCode, l.coreNumber != null ? `#${l.coreNumber}` : null, fmtMarks(l), l.length != null ? fmtLength(l.length) : null].filter(Boolean);
     // Cable that stays inside one TJ box (box Out → own splitter, splitter → splitter in the same box).
-    const toBox = nestBox(ix, to)?.id;
+    const intoOwnBox = to?.type === 'TJ_BOX' && nestBox(ix, from)?.id === to.id;
+    const toBox = intoOwnBox ? to.id : nestBox(ix, to)?.id;
     const fromBox = from?.type === 'TJ_BOX' ? from.id : nestBox(ix, from)?.id;
     if (toBox && toBox === fromBox) {
       if (!expanded.has(toBox)) continue; // folded away; shown as "← Out N" / port labels
@@ -677,14 +691,15 @@ function buildEdges(net: FiberNetwork, ix: NetIndex, sel: Selection | null, expa
         source: l.fromNodeId,
         sourceHandle: `p${l.fromPort ?? 1}`,
         target: l.toNodeId,
-        targetHandle: 'in',
+        targetHandle: intoOwnBox ? `i${l.toPort ?? 1}` : 'in',
         zIndex: 1,
         selected: sel?.kind === 'link' && sel.id === l.id,
         data: {
           color: fiberHex(l.coreColor),
           fromBox: from?.type === 'TJ_BOX',
           lane,
-          title: [`${fromLabel} → ${to?.name}`, ...parts].join(' · '),
+          ...(intoOwnBox ? { rise: HEADER_H + PAD + ((l.fromPort ?? 1) - 0.5) * ROW_H } : {}),
+          title: [`${fromLabel} → ${to?.name}${intoOwnBox ? ` In ${l.toPort ?? 1}` : ''}`, ...parts].join(' · '),
         },
       } satisfies InternalEdgeT);
       continue;
@@ -727,6 +742,12 @@ function buildEdges(net: FiberNetwork, ix: NetIndex, sel: Selection | null, expa
   return edges;
 }
 
+/** The core already on out port `port` of TJ box `from`, when `to` is an unfed splitter inside that box. */
+function usedCoreFor(ix: NetIndex, from: FiberNode | undefined, port: number | null, to: FiberNode | undefined) {
+  if (from?.type !== 'TJ_BOX' || port == null || nestBox(ix, to)?.id !== from.id || ix.into.get(to!.id)?.length) return undefined;
+  return ix.outByPort.get(`${from.id}:${port}`);
+}
+
 // ---- Canvas ----------------------------------------------------------------
 export interface SchematicApi {
   center: () => { x: number; y: number };
@@ -740,6 +761,8 @@ export interface LinkDraft {
   toNodeId: string;
   /** TJ box target: splice position. */
   toPort?: number | null;
+  /** TJ box source: In position to splice to (default: `defaultSplice`). */
+  spliceIn?: number | null;
   /** Pre-select an existing cable (add another core to it). */
   cableCode?: string | null;
 }
@@ -751,6 +774,8 @@ interface Props {
   onSelect: (s: Selection | null) => void;
   canManage: boolean;
   onConnect: (draft: LinkDraft) => void;
+  /** A used core leaving a TJ box was dropped on an unfed splitter inside that box. */
+  onFeedSplitter: (draft: FeedDraft) => void;
   /** `boxId` when a splitter is dropped onto a TJ box. */
   onCreateAt: (type: FiberNodeType, pos: { x: number; y: number }, boxId?: string) => void;
   onMoved: (positions: { id: string; x: number; y: number }[]) => void;
@@ -765,7 +790,7 @@ interface Props {
   layout?: ReadonlyMap<string, { x: number; y: number }>;
 }
 
-function Canvas({ net, ix, selection, onSelect, canManage, onConnect, onCreateAt, onMoved, expanded, onToggleBox, onAddSplitter, apiRef, compact, layout }: Props) {
+function Canvas({ net, ix, selection, onSelect, canManage, onConnect, onFeedSplitter, onCreateAt, onMoved, expanded, onToggleBox, onAddSplitter, apiRef, compact, layout }: Props) {
   const touch = useMediaQuery(TOUCH_QUERY);
   const { theme } = useTheme();
   const rf = useReactFlow();
@@ -810,6 +835,8 @@ function Canvas({ net, ix, selection, onSelect, canManage, onConnect, onCreateAt
       // OLT uplink: a single core, from a TJ box.
       if (to.type === 'OLT' && (from.type !== 'TJ_BOX' || ix.into.get(to.id)?.length)) return false;
       const port = c.sourceHandle?.startsWith('p') ? Number(c.sourceHandle.slice(1)) : null;
+      // A core drawn going out can be turned around to feed a splitter in the same box (the dialog explains).
+      if (port != null && usedCoreFor(ix, from, port, to)) return true;
       if (port != null && (ix.outByPort.has(`${from.id}:${port}`) || ix.custByPort.has(`${from.id}:${port}`))) return false;
       if (port == null) return false;
       // TJ boxes take one core per splice position; splitters a single input.
@@ -827,9 +854,11 @@ function Canvas({ net, ix, selection, onSelect, canManage, onConnect, onCreateAt
     (c: Connection) => {
       const port = c.sourceHandle?.startsWith('p') ? Number(c.sourceHandle.slice(1)) : null;
       const slot = c.targetHandle?.startsWith('i') ? Number(c.targetHandle.slice(1)) : null;
+      const used = usedCoreFor(ix, ix.nodes.get(c.source), port, ix.nodes.get(c.target));
+      if (used) return onFeedSplitter({ linkId: used.id, splitterId: c.target });
       onConnect({ fromNodeId: c.source, fromPort: port, toNodeId: c.target, toPort: slot });
     },
-    [onConnect],
+    [ix, onConnect, onFeedSplitter],
   );
 
   const onDrop = (e: DragEvent) => {

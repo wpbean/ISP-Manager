@@ -27,6 +27,7 @@ import {
   CABLE_CORE_COUNTS,
   FIBER_COLORS,
   cableKey,
+  cablePairKey,
   FIBER_NODE_LABELS,
   SPLITTER_RATIOS,
   DEFAULT_BOX_PORTS,
@@ -58,6 +59,7 @@ import {
   defaultSplice,
   distanceM,
   fiberHex,
+  flipRun,
   fmtLength,
   fmtMarks,
   freeInSlots,
@@ -67,6 +69,7 @@ import {
   nextName,
   nodePos,
   outputPorts,
+  planTurnCore,
   polylineM,
   portName,
   sourceLabel,
@@ -76,6 +79,7 @@ import {
 } from '@isp/shared';
 import { CustomerPickerModal } from '@/components/CustomerPickerModal';
 import { Badge, Button, ConfirmDialog, Field, IconButton, Input, Modal, Select, StatusBadge, Textarea } from '@/components/ui';
+import type { FeedDraft } from './FeedSplitterModal';
 import type { LinkDraft } from './Schematic';
 import type { Selection } from './types';
 
@@ -184,6 +188,7 @@ export function NodeInspector({
   onPickOnMap,
   onAddSplitter,
   onConnect,
+  onFeedSplitter,
 }: {
   node: FiberNode;
   net: FiberNetwork;
@@ -194,6 +199,8 @@ export function NodeInspector({
   onAddSplitter?: (boxId: string) => void;
   /** Start a new cable from one of this node's free ports (touch-friendly alternative to dragging a handle). */
   onConnect?: (draft: LinkDraft) => void;
+  /** Feed a splitter from a core drawn leaving its TJ box (turns the core around). */
+  onFeedSplitter?: (draft: FeedDraft) => void;
 }) {
   const update = useUpdateNode();
   const [connecting, setConnecting] = useState(false);
@@ -397,7 +404,7 @@ export function NodeInspector({
       )}
 
       {node.type === 'SPLITTER' && (
-        <SplitterPorts node={node} ix={ix} canManage={canManage} onSelect={onSelect} />
+        <SplitterPorts node={node} ix={ix} canManage={canManage} onSelect={onSelect} onConnect={onConnect} onFeedSplitter={onFeedSplitter} />
       )}
 
       {node.type === 'TJ_BOX' && <BoxPositions node={node} ix={ix} canManage={canManage} onSelect={onSelect} />}
@@ -784,7 +791,55 @@ function BoxPositions({ node, ix, canManage, onSelect }: { node: FiberNode; ix: 
   );
 }
 
-function SplitterPorts({ node, ix, canManage, onSelect }: { node: FiberNode; ix: NetIndex; canManage: boolean; onSelect: (s: Selection | null) => void }) {
+/** Cores in a splitter's own TJ box that can feed it: arrived and not spliced, or drawn leaving but really coming back. */
+function FeedChoices({ node, ix, onConnect, onFeedSplitter }: { node: FiberNode; ix: NetIndex; onConnect: (d: LinkDraft) => void; onFeedSplitter: (d: FeedDraft) => void }) {
+  const box = node.boxId ? ix.nodes.get(node.boxId) : undefined;
+  if (box?.type !== 'TJ_BOX') return null;
+  const outs = freeOutPorts(ix, box);
+  const arrived = outs.length
+    ? (ix.into.get(box.id) ?? []).filter((l) => l.toPort != null && l.fromNodeId !== node.id && !ix.spliceOf.has(`${box.id}:${l.toPort}`))
+    : [];
+  const turnable = (ix.out.get(box.id) ?? []).filter((l) => !('error' in planTurnCore(ix, l)));
+  if (!arrived.length && !turnable.length) return null;
+  const row = (l: FiberLink, label: string, onClick: () => void) => (
+    <li key={l.id}>
+      <RowButton onClick={onClick}>
+        <ColorDot color={l.coreColor} />
+        <span className="num min-w-0 flex-1 truncate text-strong">{label}</span>
+        <span className="num shrink-0 text-xs text-muted">{[coreTag(l), l.coreColor].filter(Boolean).join(' ')}</span>
+      </RowButton>
+    </li>
+  );
+  return (
+    <div className="mt-3">
+      <p className="mb-1 text-xs text-muted">Feed it from a core in {box.name}:</p>
+      <ul className="space-y-0.5">
+        {arrived.map((l) =>
+          row(l, `In ${l.toPort} ← ${ix.nodes.get(l.fromNodeId)?.name ?? '?'}`, () =>
+            onConnect({ fromNodeId: box.id, fromPort: outs.includes(l.toPort!) ? l.toPort : outs[0]!, toNodeId: node.id, spliceIn: l.toPort }),
+          ),
+        )}
+        {turnable.map((l) => row(l, `Out ${l.fromPort} ↔ ${ix.nodes.get(l.toNodeId)?.name ?? '?'}`, () => onFeedSplitter({ linkId: l.id, splitterId: node.id })))}
+      </ul>
+    </div>
+  );
+}
+
+function SplitterPorts({
+  node,
+  ix,
+  canManage,
+  onSelect,
+  onConnect,
+  onFeedSplitter,
+}: {
+  node: FiberNode;
+  ix: NetIndex;
+  canManage: boolean;
+  onSelect: (s: Selection | null) => void;
+  onConnect?: (d: LinkDraft) => void;
+  onFeedSplitter?: (d: FeedDraft) => void;
+}) {
   const assign = useAssignPort();
   const unassign = useUnassignPort();
   const [pickPort, setPickPort] = useState<number | null>(null);
@@ -810,7 +865,10 @@ function SplitterPorts({ node, ix, canManage, onSelect }: { node: FiberNode; ix:
             </span>
           </RowButton>
         ) : (
-          <p className="text-[13px] text-muted">Not fed yet — drag a cable from an OLT PON port, TJ box or another splitter onto this splitter.</p>
+          <>
+            <p className="text-[13px] text-muted">Not fed yet — drag a cable from an OLT PON port, TJ box or another splitter onto this splitter.</p>
+            {canManage && onConnect && onFeedSplitter && <FeedChoices node={node} ix={ix} onConnect={onConnect} onFeedSplitter={onFeedSplitter} />}
+          </>
         )}
       </Section>
       <Section title={<>Output ports · <span className="num">{used}/{count}</span> used</>}>
@@ -1181,19 +1239,25 @@ export function LinkInspector({
         }
       >
         <ul className="space-y-0.5">
-          {cores.map((c) => (
+          {cores.map((c) => {
+            // Cores of one cable can run in opposite directions: always list this core's start on the left.
+            const back = c.fromNodeId !== link.fromNodeId;
+            const start = back ? (c.toPort != null ? `In ${c.toPort}` : from?.name) : from && c.fromPort != null ? portName(from, c.fromPort) : '—';
+            const finish = back ? (to && c.fromPort != null ? portName(to, c.fromPort) : '—') : c.toPort != null ? `In ${c.toPort}` : to?.name;
+            return (
             <li key={c.id}>
               <RowButton onClick={() => c.id !== link.id && onSelect({ kind: 'link', id: c.id })}>
                 <ColorDot color={c.coreColor} />
                 <span className={clsx('num w-8', c.id === link.id ? 'font-semibold text-accent' : 'text-muted-strong')}>
                   {c.coreNumber != null ? `#${c.coreNumber}` : '—'}
                 </span>
-                <span className="num min-w-0 flex-1 truncate text-strong">{from && c.fromPort != null ? portName(from, c.fromPort) : '—'}</span>
-                <ArrowRight className="size-3.5 shrink-0 text-muted" />
-                <span className="num shrink-0 text-xs text-muted">{c.toPort != null ? `In ${c.toPort}` : to?.name}</span>
+                <span className="num min-w-0 flex-1 truncate text-strong">{start}</span>
+                <ArrowRight className={clsx('size-3.5 shrink-0 text-muted', back && 'rotate-180')} />
+                <span className="num shrink-0 text-xs text-muted">{finish}</span>
               </RowButton>
             </li>
-          ))}
+            );
+          })}
         </ul>
         {!link.cableCode && canManage && (
           <p className="mt-2 text-xs text-muted">Set a cable ID below to run more cores (other ports) through the same physical cable.</p>
@@ -1589,8 +1653,12 @@ export function NewLinkModal({ draft, ix, onClose, onCreated }: { draft: LinkDra
   // Existing multi-core cables already running between these two devices.
   const cables = useMemo(() => {
     if (!draft) return [];
-    const prefix = `${draft.fromNodeId}>${draft.toNodeId}>`;
-    return [...ix.cables.entries()].filter(([k]) => k.startsWith(prefix)).map(([key, cores]) => ({ key, cores }));
+    const prefix = cablePairKey(draft.fromNodeId, draft.toNodeId);
+    // Fiber leaving a splitter is never a spare core of the cable feeding it.
+    const own = ix.nodes.get(draft.fromNodeId)?.type === 'SPLITTER';
+    return [...ix.cables.entries()]
+      .filter(([k, cores]) => k.startsWith(prefix) && (!own || cores.some((c) => c.fromNodeId === draft.fromNodeId)))
+      .map(([key, cores]) => ({ key, cores }));
   }, [draft, ix]);
   const chosen = cables.find((c) => c.key === cable);
 
@@ -1598,7 +1666,8 @@ export function NewLinkModal({ draft, ix, onClose, onCreated }: { draft: LinkDra
     if (!draft || !from) return;
     const c = cables.find((x) => x.key === key);
     if (c) {
-      const l = c.cores[0]!;
+      const first = c.cores[0]!;
+      const l = first.fromNodeId === draft.fromNodeId ? first : flipRun(first);
       const core = nextFreeCore(c.cores, l.coreCount);
       form.reset(
         linkValues({
@@ -1617,7 +1686,7 @@ export function NewLinkModal({ draft, ix, onClose, onCreated }: { draft: LinkDra
     // New cable. Splitter output fiber takes the port's standard color; reuse a sibling core's cable ID.
     const sibling = (ix.out.get(from.id) ?? []).find((l) => l.cableCode);
     // Leaving a TJ box: the core usually continues in the cable it arrived on.
-    const sp = defaultSplice(ix, from, draft.fromPort);
+    const sp = draft.spliceIn ?? defaultSplice(ix, from, draft.fromPort);
     const feed = sp != null ? ix.inBySlot.get(`${from.id}:${sp}`) : undefined;
     const code = from.type === 'SPLITTER' ? null : (feed?.cableCode ?? sibling?.cableCode ?? null);
     form.reset(
@@ -1637,10 +1706,9 @@ export function NewLinkModal({ draft, ix, onClose, onCreated }: { draft: LinkDra
   useEffect(() => {
     if (!draft) return;
     setFromPort(draft.fromPort);
-    setSplice(from ? defaultSplice(ix, from, draft.fromPort) : null);
+    setSplice(draft.spliceIn ?? (from ? defaultSplice(ix, from, draft.fromPort) : null));
     setToPort(to?.type === 'TJ_BOX' ? (draft.toPort ?? (to ? freeInSlots(ix, to)[0] : null) ?? null) : null);
-    const prefix = `${draft.fromNodeId}>${draft.toNodeId}>`;
-    const keys = [...ix.cables.keys()].filter((k) => k.startsWith(prefix));
+    const keys = cables.map((c) => c.key);
     const pre = draft.cableCode ? cableKey({ ...draft, cableCode: draft.cableCode }) : null;
     // Default to an existing cable between the two devices — the usual case is "another core of the same cable".
     const key = pre && keys.includes(pre) ? pre : (keys[0] ?? NEW_CABLE);
@@ -1881,7 +1949,7 @@ export function Overview({ net, ix, onSelect }: { net: FiberNetwork; ix: NetInde
       <Section title="How to build">
         <ol className="list-decimal space-y-1.5 pl-4 text-[13px] text-muted-strong">
           <li>Drag an <b className="text-strong">OLT</b>, <b className="text-strong">TJ box</b> or <b className="text-strong">Splitter</b> from the toolbar onto the canvas (or map to drop it at that GPS spot). Splitters have no GPS of their own — set the TJ box they sit in, or drop them on a TJ box pin.</li>
-          <li>Drag from a port dot on the right of a device onto the next device to lay a cable, then fill in cable ID, core and length. On a TJ box, drop onto a splice position’s left dot. Cores going out can be spliced to any incoming core (any port, any color) — pick it in the dialog or the box’s Splices list; the joins are drawn in the box.</li>
+          <li>Drag from a port dot on the right of a device onto the next device to lay a cable, then fill in cable ID, core and length. On a TJ box, drop onto a splice position’s left dot. Cores going out can be spliced to any incoming core (any port, any color) — pick it in the dialog or the box’s Splices list; the joins are drawn in the box. If a core drawn going out really brings light back, drag its dot onto a splitter inside the box: the core is turned around and feeds it.</li>
           <li>One cable, several cores: drag another port onto the same device and pick the existing cable, or select a cable and use <b className="text-strong">Add core</b>. Length, marks and route stay in sync across its cores.</li>
           <li>Select a splitter and use <b className="text-strong">+ Customer</b> on a free port — the customer’s fiber details fill in automatically.</li>
         </ol>

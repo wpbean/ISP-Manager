@@ -330,6 +330,10 @@ export const fiberInsertBoxSchema = z
 export type FiberInsertBoxInput = z.input<typeof fiberInsertBoxSchema>;
 export type FiberInsertBoxData = z.output<typeof fiberInsertBoxSchema>;
 
+/** Turn a core leaving a TJ box around (see `planTurnCore`) and feed a splitter inside that box from it. */
+export const fiberFeedSplitterSchema = z.object({ splitterId: z.string().min(1) });
+export type FiberFeedSplitterInput = z.input<typeof fiberFeedSplitterSchema>;
+
 export const fiberAssignSchema = z.object({
   customerId: z.string().min(1),
   nodeId: z.string().min(1),

@@ -64,7 +64,9 @@ Demo logins (after seed): `admin@isp.local / admin12345`; `manager@`, `tech@`, `
   nodes are one physical cable (`cableKey()` in shared); `CABLE_SHARED_FIELDS` (coreCount, length, marks, path) are synced to
   all its cores on create/PATCH, and a core number is used once per cable. Rules in `server/src/services/network.ts`: one
   cable per port, one core per TJ splice position, one input per splitter, one **uplink** core into an
-  OLT and only from a TJ box out port (`toPort` null; customer tracing stops at the OLT), no loops.
+  OLT and only from a TJ box out port (`toPort` null; customer tracing stops at the OLT), no loops (`assertNoLoop`, checked **per core** through the splices). Cores of one cable may run in **opposite
+  directions**: `cableKey` ignores direction, `flipRun` (shared) mirrors marks / path. `planTurnCore` (shared) reverses a core drawn leaving a
+  TJ box through the spliced boxes, so it can feed a splitter inside that box.
 - Customer ↔ splitter port: `Customer.fiberNodeId` + `splitterPort` (unique together). After every network change
   `resyncCustomers()` traces upstream (through TJ boxes by splice: out core ← In `spliceIn`) and overwrites the customer's `oltName`, `ponPort`, `splitterName`, `splitterRatio`,
   `boxName`, `coreColor` (port N → TIA-598 color `fiberColorFor(N)`) — never clears them with nulls.
@@ -121,7 +123,7 @@ Currency is BDT (৳); business timezone `Asia/Dhaka` decides "today" and month 
 | `POST /payments` (optional `collectedById`, defaults to caller) → `{ data: payment, customer }`; `DELETE /payments/:id` | `payments:create` / `payments:delete` |
 | `GET /payments/collectors` → active staff `{ id, name, role }` for the "Collected by" picker | `payments:create` |
 | `GET /network` → `{ nodes, links, customers }` (whole graph) | `network:read` |
-| `POST/PATCH/DELETE /network/nodes[/:id]`, `PATCH /network/positions`, `POST/PATCH/DELETE /network/links[/:id]`, `POST /network/links/:id/insert-box` `{boxId \| newBox, wholeCable, mark, lengthToBox}` (cut a cable and splice a TJ box in: A→B becomes A→box In N + box Out N→B per core), `POST /network/assignments` `{customerId,nodeId,port}`, `DELETE /network/assignments/:customerId` | `network:manage` |
+| `POST/PATCH/DELETE /network/nodes[/:id]`, `PATCH /network/positions`, `POST/PATCH/DELETE /network/links[/:id]`, `POST /network/links/:id/insert-box` `{boxId \| newBox, wholeCable, mark, lengthToBox}` (cut a cable and splice a TJ box in: A→B becomes A→box In N + box Out N→B per core), `POST /network/links/:id/feed-splitter` `{splitterId}` (turn the core around and feed a splitter inside its start box; web: drag a used Out dot onto the splitter, or splitter Inspector → Input), `POST /network/assignments` `{customerId,nodeId,port}`, `DELETE /network/assignments/:customerId` | `network:manage` |
 | `GET /ledger/entries?q&direction&categoryId&partnerId&customerId&settled&settlementId&from&to&page` → `{data, meta:{…,totalIn,totalOut}}`, `GET /ledger/entries/export` (CSV), `GET /ledger/report?from&to&partnerId`, `GET /ledger/dues?asOf`, `GET /ledger/settlements[/:id]` | `ledger:read` |
 | `GET /ledger/partners`, `GET /ledger/categories` | `ledger:read` or `ledger:write` |
 | `POST/PATCH/DELETE /ledger/entries[/:id]` (unsettled only) | `ledger:write` |

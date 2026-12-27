@@ -3,7 +3,10 @@ import {
   CABLE_SHARED_FIELDS,
   DEFAULT_BOX_PORTS,
   fiberColorFor,
+  flipRun,
+  indexNetwork,
   markLength,
+  planTurnCore,
   ponLabel,
   splitterOutputs,
   type FiberCustomer,
@@ -120,6 +123,29 @@ export async function validateSplice(box: Pick<DbNode, 'id' | 'name' | 'type' | 
   return spliceIn;
 }
 
+/**
+ * No core may end up feeding itself. Checked core by core (through the splices), not device by device:
+ * one cable can carry light out on one core and back on another.
+ */
+export async function assertNoLoop(fromNodeId: string, spliceIn: number | null, toNodeId: string, toPort: number | null) {
+  const [nodes, links] = await Promise.all([
+    prisma.fiberNode.findMany({ select: { id: true, type: true } }),
+    prisma.fiberLink.findMany({ select: { fromNodeId: true, spliceIn: true, toNodeId: true, toPort: true } }),
+  ]);
+  const boxes = new Set(nodes.filter((n) => n.type === 'TJ_BOX').map((n) => n.id));
+  const inputKey = (id: string, pos: number | null) => (boxes.has(id) ? (pos != null ? `${id}:${pos}` : null) : id);
+  const feed = new Map(links.map((l) => [inputKey(l.toNodeId, l.toPort), l]));
+  const target = inputKey(toNodeId, toPort);
+  const seen = new Set<string>();
+  let key = inputKey(fromNodeId, spliceIn);
+  while (key && !seen.has(key)) {
+    if (key === target) throw badRequest('That connection would create a loop in the network');
+    seen.add(key);
+    const l = feed.get(key);
+    key = l ? inputKey(l.fromNodeId, l.spliceIn) : null;
+  }
+}
+
 export async function validateNewLink(input: FiberLinkInput & { fromPort?: number | null; toPort?: number | null }) {
   if (input.fromNodeId === input.toNodeId) throw badRequest('A cable cannot connect a node to itself');
   const [from, to] = await Promise.all([
@@ -155,18 +181,6 @@ export async function validateNewLink(input: FiberLinkInput & { fromPort?: numbe
     if (feed) throw duplicate(`${to.name} already has an input cable`);
   }
 
-  // No loops: `to` must not already be upstream of `from`.
-  const links = await prisma.fiberLink.findMany({ select: { fromNodeId: true, toNodeId: true } });
-  const upstream = new Set<string>();
-  const stack = [from.id];
-  while (stack.length) {
-    const id = stack.pop()!;
-    if (upstream.has(id)) continue;
-    upstream.add(id);
-    for (const l of links) if (l.toNodeId === id) stack.push(l.fromNodeId);
-  }
-  if (upstream.has(to.id)) throw badRequest('That connection would create a loop in the network');
-
   // Leaving a TJ box: which incoming core it is spliced to. Not given → the same-numbered position if still free.
   let spliceIn: number | null = null;
   if (from.type === 'TJ_BOX') {
@@ -177,6 +191,8 @@ export async function validateNewLink(input: FiberLinkInput & { fromPort?: numbe
     }
   }
 
+  await assertNoLoop(from.id, spliceIn, to.id, toPort);
+
   return { fromPort, toPort, spliceIn };
 }
 
@@ -184,14 +200,25 @@ export async function validateNewLink(input: FiberLinkInput & { fromPort?: numbe
 type CableRef = Pick<DbLink, 'fromNodeId' | 'toNodeId' | 'cableCode'>;
 type SharedData = Partial<Pick<DbLink, (typeof CABLE_SHARED_FIELDS)[number]>>;
 
-/** Other cores of the same physical cable (same cable ID between the same two nodes). */
+/**
+ * Other cores of the same physical cable (same cable ID between the same two nodes, either direction).
+ * Marks and route are returned as seen from `ref.fromNodeId`; the ends are the core's own.
+ */
 export async function cableSiblings(ref: CableRef, exceptId?: string) {
   const code = ref.cableCode?.trim();
   if (!code) return [];
-  return prisma.fiberLink.findMany({
-    where: { fromNodeId: ref.fromNodeId, toNodeId: ref.toNodeId, cableCode: code, ...(exceptId ? { id: { not: exceptId } } : {}) },
+  const cores = await prisma.fiberLink.findMany({
+    where: {
+      OR: [
+        { fromNodeId: ref.fromNodeId, toNodeId: ref.toNodeId },
+        { fromNodeId: ref.toNodeId, toNodeId: ref.fromNodeId },
+      ],
+      cableCode: code,
+      ...(exceptId ? { id: { not: exceptId } } : {}),
+    },
     orderBy: { coreNumber: 'asc' },
   });
+  return cores.map((l) => (l.fromNodeId === ref.fromNodeId ? l : flipRun(l)));
 }
 
 /** A core number can be used once per cable, and must fit the cable's core count. */
@@ -218,11 +245,13 @@ export const sharedOf = (l: DbLink): SharedData =>
 export async function syncCable(ref: CableRef, exceptId: string, data: SharedData) {
   const code = ref.cableCode?.trim();
   if (!code || !Object.keys(data).length) return;
-  const { path, ...rest } = data;
-  await prisma.fiberLink.updateMany({
-    where: { fromNodeId: ref.fromNodeId, toNodeId: ref.toNodeId, cableCode: code, id: { not: exceptId } },
-    data: { ...rest, ...(path !== undefined ? { path: path === null ? Prisma.DbNull : (path as Prisma.InputJsonValue) } : {}) },
-  });
+  const write = (fromNodeId: string, toNodeId: string, { path, ...rest }: SharedData) =>
+    prisma.fiberLink.updateMany({
+      where: { fromNodeId, toNodeId, cableCode: code, id: { not: exceptId } },
+      data: { ...rest, ...(path !== undefined ? { path: path === null ? Prisma.DbNull : (path as Prisma.InputJsonValue) } : {}) },
+    });
+  // Cores running the other way see the marks and the route from the other end.
+  await prisma.$transaction([write(ref.fromNodeId, ref.toNodeId, data), write(ref.toNodeId, ref.fromNodeId, flipRun(data))]);
 }
 
 export async function validateAssignment(customerId: string, nodeId: string, port: number) {
@@ -358,19 +387,6 @@ export function splitPath(path: LatLng[] | null, a: LatLng | null, box: LatLng |
   return [first.length ? first : null, second.length ? second : null];
 }
 
-/** Nodes downstream of `start` (following cables), using `links`. */
-function downstream(start: string, links: Pick<DbLink, 'fromNodeId' | 'toNodeId'>[]) {
-  const seen = new Set<string>();
-  const stack = [start];
-  while (stack.length) {
-    const id = stack.pop()!;
-    if (seen.has(id)) continue;
-    seen.add(id);
-    for (const l of links) if (l.fromNodeId === id) stack.push(l.toNodeId);
-  }
-  return seen;
-}
-
 export async function insertBoxIntoCable(linkId: string, input: FiberInsertBoxData) {
   const cur = await prisma.fiberLink.findUnique({ where: { id: linkId } });
   if (!cur) throw notFound('Cable');
@@ -392,10 +408,6 @@ export async function insertBoxIntoCable(linkId: string, input: FiberInsertBoxDa
     box = byId.get(input.boxId) ?? null;
     if (!box || box.type !== 'TJ_BOX') throw badRequest('Choose a TJ box to insert');
     if (box.id === a.id || box.id === b.id) throw badRequest(`The cable already ends at ${box.name}`);
-    // No loops: after the cut, A → box → B must not close a circle.
-    const links = (await prisma.fiberLink.findMany({ select: { id: true, fromNodeId: true, toNodeId: true } })).filter((l) => !coreIds.has(l.id));
-    if (downstream(box.id, links).has(a.id) || downstream(b.id, links).has(box.id))
-      throw badRequest(`Putting ${box.name} on this cable would create a loop in the network`);
   } else if (input.newBox) {
     const nb = input.newBox;
     await assertUniqueName('TJ_BOX', nb.name);
@@ -454,10 +466,16 @@ export async function insertBoxIntoCable(linkId: string, input: FiberInsertBoxDa
     const created: DbLink[] = [];
     for (const [i, core] of cores.entries()) {
       const pos = slots[i]!;
+      // A core running B → A meets the two runs in the opposite order, with marks and route reversed.
+      const back = core.fromNodeId !== cur.fromNodeId;
+      const run1 = { startMark: cur.startMark, endMark: end1, path: path1 };
+      const run2 = { startMark: start2, endMark: cur.endMark, path: path2 };
+      const first = back ? { ...flipRun(run2), length: len2 } : { ...run1, length: len1 };
+      const second = back ? { ...flipRun(run1), length: len1 } : { ...run2, length: len2 };
       // First run: A → box, landing on splice position N (frees B's input for the second run).
       await tx.fiberLink.update({
         where: { id: core.id },
-        data: { toNodeId: target.id, toPort: pos, endMark: end1, length: len1, path: json(path1) },
+        data: { toNodeId: target.id, toPort: pos, ...first, path: json(first.path) },
       });
       // Second run: box Out N → B, same cable ID / core / colors.
       created.push(
@@ -473,10 +491,8 @@ export async function insertBoxIntoCable(linkId: string, input: FiberInsertBoxDa
             tubeColor: core.tubeColor,
             coreNumber: core.coreNumber,
             coreColor: core.coreColor,
-            startMark: start2,
-            endMark: core.endMark,
-            length: len2,
-            path: json(path2),
+            ...second,
+            path: json(second.path),
           },
         }),
       );
@@ -485,4 +501,47 @@ export async function insertBoxIntoCable(linkId: string, input: FiberInsertBoxDa
   });
   await resyncCustomers();
   return { box: serializeNode(result.box), links: result.created.map(serializeLink) };
+}
+
+// ---- Feed a splitter from a core drawn the other way -------------------------
+/**
+ * The core `linkId` is drawn leaving TJ box X, but in the field it brings light back to X. Turns the
+ * whole run around (see `planTurnCore`) and feeds `splitterId` (inside X) from it.
+ */
+export async function feedSplitterFromCore(linkId: string, splitterId: string) {
+  const ix = indexNetwork(await loadNetwork());
+  const link = ix.links.get(linkId);
+  if (!link) throw notFound('Cable');
+  const splitter = ix.nodes.get(splitterId);
+  if (!splitter || splitter.type !== 'SPLITTER') throw notFound('Splitter');
+  const box = ix.nodes.get(link.fromNodeId)!;
+  if (splitter.boxId !== box.id) throw badRequest(`${splitter.name} is not inside ${box.name}`);
+  if (ix.into.get(splitter.id)?.length) throw duplicate(`${splitter.name} already has an input cable`);
+  const plan = planTurnCore(ix, link);
+  if ('error' in plan) throw badRequest(plan.error);
+
+  const feed = await prisma.$transaction(async (tx) => {
+    // Ports are unique per device: release them all before handing them out again.
+    await tx.fiberLink.updateMany({
+      where: { id: { in: plan.moves.map((m) => m.id) } },
+      data: { fromPort: null, toPort: null, spliceIn: null },
+    });
+    for (const { id, path, ...m } of plan.moves)
+      await tx.fiberLink.update({ where: { id }, data: { ...m, path: path?.length ? path : Prisma.DbNull } });
+    return tx.fiberLink.create({
+      data: {
+        fromNodeId: box.id,
+        fromPort: plan.outPort,
+        spliceIn: plan.slot,
+        toNodeId: splitter.id,
+        cableCode: link.cableCode,
+        coreCount: link.coreCount,
+        tubeColor: link.tubeColor,
+        coreNumber: link.coreNumber,
+        coreColor: link.coreColor,
+      },
+    });
+  });
+  await resyncCustomers();
+  return serializeLink(feed);
 }

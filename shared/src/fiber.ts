@@ -210,3 +210,80 @@ export function traceUpstream(ix: NetIndex, nodeId: string): { steps: { link: Fi
   }
   return { steps, olt: null };
 }
+
+/** Direction-dependent cable fields (meter marks, map bends) of a core, seen from the other end. */
+export function flipRun<T extends { startMark?: number | null; endMark?: number | null; path?: unknown }>(l: T): T {
+  const out = { ...l };
+  delete out.startMark;
+  delete out.endMark;
+  if (l.endMark !== undefined) out.startMark = l.endMark;
+  if (l.startMark !== undefined) out.endMark = l.startMark;
+  if (Array.isArray(l.path)) out.path = [...l.path].reverse();
+  return out;
+}
+
+export interface TurnCorePlan {
+  /** Cores that change direction, from the box outwards. */
+  run: FiberLink[];
+  /** TJ box at the far end, where light has to enter the core after the turn. */
+  end: FiberNode;
+  /** In position of `end` the turned core is spliced to. */
+  endPos: number;
+  /** In position of the starting box the turned core lands on. */
+  slot: number;
+  /** Out port of the starting box that becomes free (and then feeds the splitter). */
+  outPort: number;
+  /** New ends of every core in `run`, in the same order. */
+  moves: Pick<FiberLink, 'id' | 'fromNodeId' | 'fromPort' | 'toNodeId' | 'toPort' | 'spliceIn' | 'startMark' | 'endMark' | 'path'>[];
+}
+
+/**
+ * Turn around a core that is drawn leaving a TJ box but really brings light back to it: follows the core
+ * through the splices of the next boxes to its loose end and reverses the whole run, reusing the positions
+ * the run frees. Refused when the core is already fed from this side, or already feeds a splitter / OLT.
+ */
+export function planTurnCore(ix: NetIndex, link: FiberLink): TurnCorePlan | { error: string } {
+  const box = ix.nodes.get(link.fromNodeId);
+  if (box?.type !== 'TJ_BOX' || link.fromPort == null) return { error: 'Only a core leaving a TJ box can be turned around' };
+  const fed = link.spliceIn != null ? ix.inBySlot.get(`${box.id}:${link.spliceIn}`) : undefined;
+  if (fed)
+    return {
+      error: `Out ${link.fromPort} of ${box.name} is already fed from ${ix.nodes.get(fed.fromNodeId)?.name ?? '?'} through In ${link.spliceIn}. One core can feed only one thing — remove that splice first.`,
+    };
+
+  const run: FiberLink[] = [];
+  let end = box;
+  for (let cur: FiberLink | undefined = link; cur && !run.includes(cur); ) {
+    const to = ix.nodes.get(cur.toNodeId);
+    if (!to || to.type !== 'TJ_BOX' || cur.toPort == null)
+      return { error: `This core already carries light to ${to?.name ?? 'another device'}, so it cannot also bring light back to ${box.name}.` };
+    run.push(cur);
+    end = to;
+    cur = ix.spliceOf.get(`${to.id}:${cur.toPort}`);
+  }
+  const endPos = run[run.length - 1]!.toPort!;
+
+  const positions = (n: FiberNode) => Array.from({ length: outputPorts(n) }, (_, i) => i + 1);
+  const freeOut = positions(end).filter((p) => !ix.outByPort.has(`${end.id}:${p}`));
+  const endOut = freeOut.includes(endPos) ? endPos : freeOut[0];
+  if (endOut == null) return { error: `${end.name} has no free Out port for this core — give the box more ports first.` };
+  const freeIn = positions(box).filter((p) => !ix.inBySlot.has(`${box.id}:${p}`) && !ix.spliceOf.has(`${box.id}:${p}`));
+  const slot = link.spliceIn ?? (freeIn.includes(link.fromPort) ? link.fromPort : freeIn[0]);
+  if (slot == null) return { error: `${box.name} has no free In position for this core — give the box more ports first.` };
+
+  const moves = run.map((l, i) => {
+    const { startMark, endMark, path } = flipRun(l);
+    return {
+      id: l.id,
+      fromNodeId: l.toNodeId,
+      fromPort: run[i + 1]?.fromPort ?? endOut,
+      spliceIn: l.toPort,
+      toNodeId: l.fromNodeId,
+      toPort: i === 0 ? slot : run[i - 1]!.toPort,
+      startMark,
+      endMark,
+      path,
+    };
+  });
+  return { run, end, endPos, slot, outPort: link.fromPort, moves };
+}
