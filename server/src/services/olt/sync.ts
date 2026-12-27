@@ -1,5 +1,5 @@
 import { Prisma, type Customer, type Olt as DbOlt, type OltOnu } from '@prisma/client';
-import type { Olt, Onu, OnuStatus, OltTestResult, OltVendor, SnmpVersion } from '@isp/shared';
+import type { CustomerOnu, Olt, Onu, OnuStatus, OltTestResult, OltVendor, SnmpVersion } from '@isp/shared';
 import { RX_WEAK_DBM } from '@isp/shared';
 import { prisma } from '../../lib/prisma';
 import { HttpError } from '../../lib/http';
@@ -306,12 +306,22 @@ async function autoLink(tx: Tx, olt: DbOlt) {
   }
 }
 
-/** Copies signal levels to linked customers and fills ONU fields that are still empty. */
+/** PON port as the OLT names it: "0/1/4:12" → "0/1/4". */
+const ponPortOf = (o: Pick<OltOnu, 'position'>) => (o.position.includes(':') ? o.position.slice(0, o.position.lastIndexOf(':')) : null);
+
+/**
+ * Copies signal levels, PON / ONU ID and (unless the network map decides them) OLT + PON port to linked customers.
+ * The serial is only filled when empty, except for links made by hand: there the ONU decides.
+ */
 async function updateCustomers(tx: Tx, where: Prisma.OltOnuWhereInput) {
-  const onus = await tx.oltOnu.findMany({ where: { ...where, present: true, customerId: { not: null } }, include: { customer: true } });
-  const wanted = onus.filter((o) => !o.customer!.onuSerial && identity(o));
+  const onus = await tx.oltOnu.findMany({ where: { ...where, present: true, customerId: { not: null } }, include: { customer: true, olt: { select: { name: true } } } });
+  const newSerial = (o: (typeof onus)[number]) => {
+    const id = identity(o);
+    const own = o.customer!.onuSerial ? canonicalId(o.customer!.onuSerial) : null;
+    return id && id !== own && (!own || o.linkLocked) ? id : null;
+  };
   const serials = new Set(
-    wanted.length ? (await tx.customer.findMany({ where: { onuSerial: { not: null } }, select: { onuSerial: true } })).map((c) => canonicalId(c.onuSerial!)) : [],
+    onus.some(newSerial) ? (await tx.customer.findMany({ where: { onuSerial: { not: null } }, select: { onuSerial: true } })).map((c) => canonicalId(c.onuSerial!)) : [],
   );
   for (const o of onus) {
     const c = o.customer!;
@@ -320,30 +330,69 @@ async function updateCustomers(tx: Tx, where: Prisma.OltOnuWhereInput) {
     const differs = (a: number | null, b: number | null) => b != null && (a == null || Math.abs(a - b) >= 0.1);
     if (differs(c.rxPower, o.rxPower)) data.rxPower = o.rxPower;
     if (differs(c.txPower, o.txPower)) data.txPower = o.txPower;
-    if (c.ponId == null && c.onuId == null && o.ponNo != null && o.onuNo != null) Object.assign(data, { ponId: o.ponNo, onuId: o.onuNo });
-    const id = identity(o);
-    if (!c.onuSerial && id && !serials.has(id)) {
+    if (o.ponNo != null && o.onuNo != null && (c.ponId !== o.ponNo || c.onuId !== o.onuNo)) Object.assign(data, { ponId: o.ponNo, onuId: o.onuNo });
+    if (!c.fiberNodeId) {
+      const ponPort = ponPortOf(o);
+      if (c.oltName !== o.olt.name) data.oltName = o.olt.name;
+      if (ponPort && c.ponPort !== ponPort) data.ponPort = ponPort;
+    }
+    const id = newSerial(o);
+    if (id && !serials.has(id)) {
       data.onuSerial = o.serial ?? o.mac;
       serials.add(id);
+      // The saved model belonged to another ONU.
+      if (c.onuSerial) data.onuModel = o.model;
     }
     if (!c.onuModel && o.model) data.onuModel = o.model;
     if (Object.keys(data).length) await tx.customer.update({ where: { id: c.id }, data });
   }
 }
 
-/** Link by hand (or null = unlink and keep it unlinked). */
+/** Removes the details of `onu` from customers that no longer have it; details of another ONU are kept. */
+async function clearOnuDetails(tx: Tx, onu: OltOnu & { olt: DbOlt }, customers: Customer[]) {
+  const id = identity(onu);
+  for (const c of customers) {
+    const serial = c.onuSerial ? canonicalId(c.onuSerial) : null;
+    if (serial && serial !== id) continue;
+    await tx.customer.update({
+      where: { id: c.id },
+      data: {
+        onuSerial: null, onuModel: null, ponId: null, onuId: null, rxPower: null, txPower: null,
+        ...(!c.fiberNodeId && c.oltName === onu.olt.name ? { oltName: null, ponPort: null } : {}),
+      },
+    });
+  }
+}
+
+/** Link by hand (or null = unlink and keep it unlinked). The ONU's details move with the link. */
 export async function linkOnu(oltId: string, onuId: string, customerId: string | null) {
   return prisma.$transaction(async (tx) => {
-    const onu = await tx.oltOnu.findFirst({ where: { id: onuId, oltId }, include: { olt: true } });
+    const onu = await tx.oltOnu.findFirst({ where: { id: onuId, oltId }, include: { olt: true, customer: true } });
     if (!onu) throw new HttpError(404, 'ONU not found', 'NOT_FOUND');
     if (customerId) {
       if (!(await tx.customer.findUnique({ where: { id: customerId }, select: { id: true } }))) throw new HttpError(404, 'Customer not found', 'NOT_FOUND');
       await tx.oltOnu.updateMany({ where: { customerId, id: { not: onuId } }, data: { customerId: null, linkLocked: false } });
     }
+    const former = onu.customer && onu.customer.id !== customerId ? [onu.customer] : [];
+    const id = identity(onu);
+    if (customerId && id) {
+      // Serials are unique: another customer may still have this one saved without being linked.
+      const others = await tx.customer.findMany({ where: { onuSerial: { not: null }, id: { notIn: [customerId, ...former.map((c) => c.id)] } } });
+      former.push(...others.filter((c) => canonicalId(c.onuSerial!) === id));
+    }
+    await clearOnuDetails(tx, onu, former);
     await tx.oltOnu.update({ where: { id: onuId }, data: { customerId, linkLocked: true } });
-    if (customerId && onu.olt.updateCustomers) await updateCustomers(tx, { id: onuId });
+    if (customerId) await updateCustomers(tx, { id: onuId });
     return tx.oltOnu.findUniqueOrThrow({ where: { id: onuId }, include: onuInclude });
   });
+}
+
+/** The ONU linked to a customer, with its OLT. */
+export async function onuOfCustomer(customerId: string): Promise<CustomerOnu | null> {
+  const row = await prisma.oltOnu.findUnique({ where: { customerId }, include: { ...onuInclude, olt: { select: { id: true, name: true } } } });
+  if (!row) return null;
+  const { olt, ...onu } = row;
+  return { ...serializeOnu(onu), olt };
 }
 
 // ---- Schedule -----------------------------------------------------------------------

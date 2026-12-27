@@ -116,7 +116,7 @@ export function OltModal({ olt, open, onClose, onSaved }: { olt: Olt | null; ope
           <input type="checkbox" className="mt-0.5 size-4 accent-[#FCD535]" {...register('updateCustomers')} />
           <span>
             Update linked customers
-            <span className="block text-xs text-muted">Saves RX / TX power after each sync and fills the ONU serial, model, PON and ONU ID when they are empty.</span>
+            <span className="block text-xs text-muted">Saves RX / TX power, PON and ONU ID after each sync, OLT and PON port for customers not on the network map, and fills an empty ONU serial and model.</span>
           </span>
         </label>
         <Field label="Notes" className="sm:col-span-2" htmlFor="olt-notes">

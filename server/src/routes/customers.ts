@@ -24,6 +24,7 @@ import { badRequest, forbidden, notFound } from '../lib/http';
 import { paginate, paymentInclude, serializeCustomer, serializePayment } from '../lib/serialize';
 import { fromDateOnly } from '../lib/dates';
 import { requirePermission } from '../middleware/auth';
+import { onuOfCustomer } from '../services/olt/sync';
 import { buildCustomerWhere, formatCustomerCode, toCustomerData } from '../services/customers';
 
 export const customersRouter = Router();
@@ -216,6 +217,11 @@ customersRouter.get('/:id', requirePermission('customers:read'), async (req, res
   const customer = await prisma.customer.findUnique({ where: { id: String(req.params.id) } });
   if (!customer) throw notFound('Customer');
   res.json({ data: serializeCustomer(customer) });
+});
+
+/** The OLT's ONU linked to this customer, or null. Linked with PUT /olts/:id/onus/:onuId/customer. */
+customersRouter.get('/:id/onu', requirePermission('network:read'), async (req, res) => {
+  res.json({ data: await onuOfCustomer(String(req.params.id)) });
 });
 
 customersRouter.get('/:id/payments', requirePermission('payments:read'), async (req, res) => {

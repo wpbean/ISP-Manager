@@ -6,6 +6,7 @@ import type {
   Collector,
   CustomerInput,
   CustomerListQuery,
+  CustomerOnu,
   CustomerStatus,
   DashboardStats,
   DeviceSession,
@@ -548,10 +549,17 @@ export function useSyncOlt() {
   return useMutation({ mutationFn: async (id: string) => (await api.post<{ data: Olt }>(`/olts/${id}/sync`)).data.data, onSuccess: invalidate });
 }
 
-export function useLinkOnu(oltId: string) {
+export const useCustomerOnu = (customerId: string | undefined, enabled = true) =>
+  useQuery({
+    queryKey: ['customer', customerId, 'onu'],
+    enabled: !!customerId && enabled,
+    queryFn: async () => (await api.get<{ data: CustomerOnu | null }>(`/customers/${customerId}/onu`)).data.data,
+  });
+
+export function useLinkOnu() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ onuId, customerId }: { onuId: string; customerId: string | null }) =>
+    mutationFn: async ({ oltId, onuId, customerId }: { oltId: string; onuId: string; customerId: string | null }) =>
       (await api.put<{ data: Onu }>(`/olts/${oltId}/onus/${onuId}/customer`, { customerId })).data.data,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['olts'] });

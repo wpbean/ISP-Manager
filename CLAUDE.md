@@ -126,7 +126,7 @@ Currency is BDT (৳); business timezone `Asia/Dhaka` decides "today" and month 
 | `GET /ledger/partners`, `GET /ledger/categories` | `ledger:read` or `ledger:write` |
 | `POST/PATCH/DELETE /ledger/entries[/:id]` (unsettled only) | `ledger:write` |
 | `POST/PATCH/DELETE /ledger/partners[/:id]`, `…/ledger/categories[/:id]` (used ones can only be deactivated), `POST /ledger/settlements` `{asOf?, note?}`, `DELETE /ledger/settlements/:id` (latest only) | `ledger:settle` |
-| `GET /olts`, `GET /olts/:id`, `GET /olts/:id/onus` | `network:read` |
+| `GET /olts`, `GET /olts/:id`, `GET /olts/:id/onus`, `GET /customers/:id/onu` → `CustomerOnu \| null` | `network:read` |
 | `POST /olts`, `PATCH/DELETE /olts/:id`, `POST /olts/test`, `POST /olts/:id/sync` (202, background: poll `syncing`), `PUT /olts/:id/onus/:onuId/customer` `{customerId \| null}`, `GET /olts/:id/snmp-report` (text) | `network:manage` |
 | `GET/POST/PATCH/DELETE /users` | `users:manage` |
 
@@ -142,7 +142,11 @@ Errors are always `{ error: { message, code, details? } }` with proper HTTP stat
   a new model, take the OIDs from its SNMP report (OLT page → "SNMP report") and add a `Profile`.
 - Customer matching: ONU serial / MAC (`canonicalId`), then PON + ONU ID for customers without a serial whose `oltName` equals the
   OLT's name (or is empty when there is only one OLT). Ambiguous matches are skipped. With `updateCustomers`, RX / TX power is
-  overwritten (changes ≥ 0.1 dB); serial, model, PON / ONU ID are only filled when empty.
+  overwritten (changes ≥ 0.1 dB), PON / ONU ID follow the ONU, and so do `oltName` / `ponPort` unless the customer is on the network map;
+  serial and model are only filled when empty (links made by hand: the ONU's serial wins).
+- Linking by hand (`linkOnu`) moves the ONU's details to the customer and clears them from the previous one; unlinking clears them.
+  Web: `LinkedOnu` + `OnuPickerModal` on the customer form (applied on save) and detail page, "Link customer" in the ONU list. The customer
+  form has no manual ONU / PON / OLT / signal inputs and never sends those fields; Quick add, Bulk edit and CSV import still accept them.
 - A failed sync keeps the previous list. ONUs gone from the OLT are deleted, or kept with `present = false` when linked.
 
 ## Conventions

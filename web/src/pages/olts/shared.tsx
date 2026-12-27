@@ -1,4 +1,4 @@
-import { ONU_STATUS_LABELS, RX_POOR_DBM, RX_WEAK_DBM, type OnuStatus } from '@isp/shared';
+import { ONU_STATUS_LABELS, RX_POOR_DBM, RX_WEAK_DBM, type Onu, type OnuStatus } from '@isp/shared';
 import { clsx } from 'clsx';
 import { Badge } from '@/components/ui';
 
@@ -19,6 +19,11 @@ export function RxPower({ value }: { value: number | null }) {
     </span>
   );
 }
+
+/** Search ignores the separators of MAC addresses. */
+export const flat = (s: string) => s.toLowerCase().replace(/[:.\s-]/g, '');
+export const onuHaystack = (o: Onu) =>
+  [o.serial, o.mac, o.name, o.position, o.vendor, o.model, o.customer?.name, o.customer?.phone, o.customer?.customerCode].filter(Boolean).map((s) => flat(s!)).join('|');
 
 export const fmtUptime = (s: number | null) => {
   if (s == null) return null;

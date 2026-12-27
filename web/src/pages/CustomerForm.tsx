@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ChangeEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -15,18 +15,22 @@ import {
   customerSchema,
   type Customer,
   type CustomerInput,
+  type CustomerOnu,
 } from '@isp/shared';
 import { useAuth } from '@/lib/auth';
 import { errorMessage } from '@/lib/api';
-import { useAreas, useCustomer, useSaveCustomer } from '@/lib/queries';
+import { useAreas, useCustomer, useCustomerOnu, useLinkOnu, useSaveCustomer } from '@/lib/queries';
 import { todayISO } from '@/lib/format';
+import { LinkedOnu } from '@/components/LinkedOnu';
 import { MapPicker } from '@/components/MapPicker';
 import { HeaderActions } from '@/components/layout/HeaderActions';
-import { Button, Card, CardHeader, Field, Input, PageHeader, PageLoader, Select, Textarea } from '@/components/ui';
+import { Button, Card, CardHeader, Field, Input, PageHeader, PageLoader, Select, Skeleton, Textarea } from '@/components/ui';
 
 type FormValues = Record<keyof CustomerInput, string>;
 
-const ALL_KEYS = Object.keys(customerSchema.shape) as (keyof CustomerInput)[];
+/** Come from the linked ONU (or the network map): never sent by this form, so that a save cannot overwrite them. */
+const ONU_KEYS: readonly string[] = ['onuSerial', 'onuModel', 'ponId', 'onuId', 'oltName', 'ponPort', 'rxPower', 'txPower'];
+const ALL_KEYS = (Object.keys(customerSchema.shape) as (keyof CustomerInput)[]).filter((k) => !ONU_KEYS.includes(k));
 
 /** Defaults for a new (or quick-added, not yet configured) customer's package. */
 const DEFAULT_SPEED = '25';
@@ -77,6 +81,15 @@ export function CustomerFormPage() {
   const { data: customer, isLoading } = useCustomer(id);
   const { data: areas } = useAreas();
   const save = useSaveCustomer(id);
+  const linkOnu = useLinkOnu();
+  const { data: linkedOnu, isLoading: onuLoading } = useCustomerOnu(id, can('network:read'));
+  // Chosen here but not saved yet: undefined = unchanged, null = unlink.
+  const [pickedOnu, setPickedOnu] = useState<CustomerOnu | null>();
+  const onu = pickedOnu === undefined ? (linkedOnu ?? null) : pickedOnu;
+  const onuChanged = pickedOnu !== undefined && pickedOnu?.id !== linkedOnu?.id;
+  const onuNote = !onuChanged ? undefined : pickedOnu?.customer && pickedOnu.customer.id !== id
+    ? `Moves from ${pickedOnu.customer.name} to this customer when you save.`
+    : pickedOnu ? 'Linked when you save.' : 'Unlinked when you save.';
 
   // Technicians (customers:update_network) can only edit network/fiber/location fields.
   const networkOnly = isEdit && !can('customers:update') && can('customers:update_network');
@@ -125,6 +138,15 @@ export function CustomerFormPage() {
     }
     try {
       const saved = await save.mutateAsync(body);
+      const target = pickedOnu ?? linkedOnu;
+      if (onuChanged && target) {
+        try {
+          await linkOnu.mutateAsync({ oltId: target.olt.id, onuId: target.id, customerId: pickedOnu ? saved.id : null });
+        } catch (e) {
+          // The customer itself is saved: go on to its page, where the ONU can be linked again.
+          toast.error(`The ONU was not ${pickedOnu ? 'linked' : 'unlinked'}: ${errorMessage(e)}`);
+        }
+      }
       toast.success(isEdit ? 'Customer updated' : `Customer ${saved.customerCode} created`);
       navigate(`/customers/${saved.id}`);
     } catch (e) {
@@ -226,27 +248,21 @@ export function CustomerFormPage() {
           <Field label="PPPoE username" error={err('pppoeUsername')} htmlFor="pppoeUsername">
             <Input {...reg('pppoeUsername')} numeric autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="e.g. rahim024" />
           </Field>
-          <Field label="ONU serial number" error={err('onuSerial')} htmlFor="onuSerial">
-            <Input {...reg('onuSerial')} numeric className="uppercase" placeholder="e.g. HWTC1A2B3C4D" />
-          </Field>
-          <Field label="ONU model" error={err('onuModel')} htmlFor="onuModel">
-            <Input {...reg('onuModel')} placeholder="e.g. Huawei HG8010H" />
-          </Field>
-          <Field label="PON ID" error={err('ponId')} htmlFor="ponId">
-            <Input {...reg('ponId')} numeric inputMode="numeric" placeholder="e.g. 3" invalid={!!err('ponId')} />
-          </Field>
-          <Field label="ONU ID" error={err('onuId')} hint="ONU number on the PON" htmlFor="onuId">
-            <Input {...reg('onuId')} numeric inputMode="numeric" placeholder="e.g. 12" invalid={!!err('onuId')} />
-          </Field>
+          <div className="sm:col-span-2 xl:col-span-3">
+            <p className="mb-1.5 text-[13px] font-medium text-muted-strong">ONU</p>
+            {onuLoading ? <Skeleton className="h-20" /> : (
+              <LinkedOnu
+                onu={onu}
+                savedSerial={pickedOnu === undefined ? customer?.onuSerial : null}
+                onChange={(o) => { setPickedOnu(o); return true; }}
+                busy={formState.isSubmitting}
+                note={onuNote}
+              />
+            )}
+          </div>
         </Section>
 
-        <Section title="Optical fiber core details" subtitle="OLT → PON → splitter → box → cable core, plus signal levels" icon={<Cable className="size-[18px]" />}>
-          <Field label="OLT name / IP" error={err('oltName')} htmlFor="oltName">
-            <Input {...reg('oltName')} numeric placeholder="e.g. OLT-MIR-01" />
-          </Field>
-          <Field label="PON port" error={err('ponPort')} htmlFor="ponPort">
-            <Input {...reg('ponPort')} numeric placeholder="e.g. 0/1/3" />
-          </Field>
+        <Section title="Optical fiber core details" subtitle="Splitter → box → cable core. OLT, PON port and signal levels come from the linked ONU." icon={<Cable className="size-[18px]" />}>
           <Field label="Splitter name" error={err('splitterName')} htmlFor="splitterName">
             <Input {...reg('splitterName')} placeholder="e.g. SPL-MIR-4" />
           </Field>
@@ -282,12 +298,6 @@ export function CustomerFormPage() {
           </Field>
           <Field label="Cable length" error={err('cableLength')} htmlFor="cableLength">
             <Input {...reg('cableLength')} numeric inputMode="numeric" trailing="m" />
-          </Field>
-          <Field label="ONU RX power" error={err('rxPower')} hint="Typical good range −8 to −25 dBm" htmlFor="rxPower">
-            <Input {...reg('rxPower')} numeric inputMode="decimal" trailing="dBm" placeholder="-19.50" />
-          </Field>
-          <Field label="ONU TX power" error={err('txPower')} htmlFor="txPower">
-            <Input {...reg('txPower')} numeric inputMode="decimal" trailing="dBm" placeholder="2.10" />
           </Field>
         </Section>
 

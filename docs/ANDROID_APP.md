@@ -219,8 +219,11 @@ taken the port meanwhile.
 
 `GET /olts` → `Olt[]`, `GET /olts/:id/onus` → `Onu[]` (`network:read`): status, signal, distance and linked customer of every ONU, as of
 `lastSyncAt`. `POST /olts/:id/sync` (`network:manage`) answers 202 at once; poll `GET /olts/:id` until `syncing` is false, then read
-`lastError`. `PUT /olts/:id/onus/:onuId/customer` `{ customerId | null }` links or unlinks. Not part of `/sync`; linked customers get
-their `rxPower` / `txPower` from it.
+`lastError`. `PUT /olts/:id/onus/:onuId/customer` `{ customerId | null }` links or unlinks:
+the customer's ONU serial, model, PON / ONU ID and signal are set from the ONU, and cleared when unlinked. `GET /customers/:id/onu` →
+`Onu & { olt: { id, name } } | null` (`network:read`) is the linked ONU of a customer. Not part of `/sync`; linked customers get their
+`rxPower` / `txPower`, `ponId` / `onuId` and (when not connected to a splitter) `oltName` / `ponPort` from the OLT, so prefer linking an
+ONU to editing these fields.
 
 ## Screens (version 1)
 

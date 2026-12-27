@@ -13,7 +13,7 @@ import {
   Button, Card, ConfirmDialog, DataItem, EmptyState, IconButton, Input, Modal, PageHeader, PageLoader, Pagination, Select, Skeleton, StatusBadge, Tabs, Td, Th,
 } from '@/components/ui';
 import { OltModal } from './OltModal';
-import { OnuStatusBadge, RxPower, fmtUptime } from './shared';
+import { OnuStatusBadge, RxPower, flat, fmtUptime, onuHaystack } from './shared';
 
 type Filter = 'all' | 'online' | 'offline' | 'weak' | 'unlinked';
 const PAGE_SIZE = 50;
@@ -26,10 +26,6 @@ const MATCH: Record<Filter, (o: Onu) => boolean> = {
   unlinked: (o) => o.present && !o.customer,
 };
 
-/** Search ignores the separators of MAC addresses. */
-const flat = (s: string) => s.toLowerCase().replace(/[:.\s-]/g, '');
-const haystack = (o: Onu) =>
-  [o.serial, o.mac, o.name, o.position, o.vendor, o.model, o.customer?.name, o.customer?.phone, o.customer?.customerCode].filter(Boolean).map((s) => flat(s!)).join('|');
 const ponOf = (o: Onu) => (o.position.includes(':') ? o.position.slice(0, o.position.lastIndexOf(':')) : null);
 
 export function OltDetailPage() {
@@ -48,6 +44,8 @@ export function OltDetailPage() {
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [reporting, setReporting] = useState(false);
+  const [linking, setLinking] = useState<Onu | null>(null);
+  const link = useLinkOnu();
   const [openId, setOpenId] = useState<string | null>(null);
   const manage = can('network:manage');
 
@@ -64,7 +62,7 @@ export function OltDetailPage() {
   const pons = useMemo(() => [...new Set((onus ?? []).map(ponOf).filter((p): p is string => !!p))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true })), [onus]);
   const scoped = useMemo(() => {
     const needle = flat(q);
-    return (onus ?? []).filter((o) => (!pon || ponOf(o) === pon) && (!needle || haystack(o).includes(needle)));
+    return (onus ?? []).filter((o) => (!pon || ponOf(o) === pon) && (!needle || onuHaystack(o).includes(needle)));
   }, [onus, pon, q]);
   const rows = scoped.filter(MATCH[filter]);
   const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
@@ -192,6 +190,8 @@ export function OltDetailPage() {
                             <Link to={`/customers/${o.customer.id}`} onClick={(e) => e.stopPropagation()} className="font-medium text-strong hover:text-accent">{o.customer.name}</Link>
                             <p className="num text-xs text-muted">{o.customer.customerCode}</p>
                           </>
+                        ) : manage && o.present ? (
+                          <Button size="sm" variant="secondary" onClick={(e) => { e.stopPropagation(); setLinking(o); }}><Link2 className="size-4" /> Link customer</Button>
                         ) : <span className="text-muted">Not linked</span>}
                       </Td>
                     </tr>
@@ -204,6 +204,21 @@ export function OltDetailPage() {
         )}
       </Card>
 
+      <CustomerPickerModal
+        open={!!linking}
+        onClose={() => setLinking(null)}
+        title={`Customer of ONU ${linking?.position ?? ''}`}
+        onPick={async (c) => {
+          if (!linking || link.isPending) return;
+          try {
+            await link.mutateAsync({ oltId: id, onuId: linking.id, customerId: c.id });
+            toast.success(`ONU ${linking.position} linked to ${c.name}`);
+            setLinking(null);
+          } catch (e) {
+            toast.error(errorMessage(e));
+          }
+        }}
+      />
       <OnuModal oltId={id} onu={onus?.find((o) => o.id === openId) ?? null} canLink={manage} onClose={() => setOpenId(null)} />
       <OltModal olt={olt} open={editing} onClose={() => setEditing(false)} />
       <ConfirmDialog
@@ -229,13 +244,13 @@ export function OltDetailPage() {
 }
 
 function OnuModal({ oltId, onu, canLink, onClose }: { oltId: string; onu: Onu | null; canLink: boolean; onClose: () => void }) {
-  const link = useLinkOnu(oltId);
+  const link = useLinkOnu();
   const [picking, setPicking] = useState(false);
   if (!onu) return null;
 
   const setCustomer = async (customerId: string | null) => {
     try {
-      await link.mutateAsync({ onuId: onu.id, customerId });
+      await link.mutateAsync({ oltId, onuId: onu.id, customerId });
       toast.success(customerId ? 'Customer linked' : 'Customer unlinked');
       setPicking(false);
     } catch (e) {

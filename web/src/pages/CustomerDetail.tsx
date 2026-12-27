@@ -22,13 +22,14 @@ import {
   User,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { PAYMENT_METHOD_LABELS, type Customer, type CustomerStatus } from '@isp/shared';
+import { PAYMENT_METHOD_LABELS, type Customer, type CustomerOnu, type CustomerStatus } from '@isp/shared';
 import { useAuth } from '@/lib/auth';
 import { errorMessage } from '@/lib/api';
-import { useCustomer, useCustomerPayments, useDeleteCustomer, useDeletePayment, useSetCustomerStatus } from '@/lib/queries';
+import { useCustomer, useCustomerOnu, useCustomerPayments, useDeleteCustomer, useDeletePayment, useLinkOnu, useSetCustomerStatus } from '@/lib/queries';
 import { daysUntil, fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
 import { onuOpticalUrl } from '@/lib/olt';
 import { radiusClientUrl } from '@/lib/radius';
+import { LinkedOnu } from '@/components/LinkedOnu';
 import { PaymentModal } from '@/components/PaymentModal';
 import { MapTiles } from '@/components/MapTiles';
 import { fiberHex } from '@isp/shared';
@@ -108,6 +109,8 @@ export function CustomerDetailPage() {
   const { can } = useAuth();
   const { data: c, isLoading, error } = useCustomer(id);
   const { data: payments } = useCustomerPayments(id, can('payments:read'));
+  const { data: onu } = useCustomerOnu(id, can('network:read'));
+  const linkOnu = useLinkOnu();
   const setStatus = useSetCustomerStatus();
   const del = useDeleteCustomer();
   const delPayment = useDeletePayment();
@@ -124,6 +127,19 @@ export function CustomerDetailPage() {
   const radiusUrl = radiusClientUrl(c.radiusId);
 
   const copy = (text: string) => navigator.clipboard.writeText(text).then(() => toast.success('Copied'));
+
+  const changeOnu = async (next: CustomerOnu | null) => {
+    const target = next ?? onu;
+    if (!target) return false;
+    try {
+      await linkOnu.mutateAsync({ oltId: target.olt.id, onuId: target.id, customerId: next ? c.id : null });
+      toast.success(next ? `ONU ${next.position} linked` : 'ONU unlinked');
+      return true;
+    } catch (e) {
+      toast.error(errorMessage(e));
+      return false;
+    }
+  };
 
   const runConfirm = async () => {
     if (!confirm) return;
@@ -345,6 +361,7 @@ export function CustomerDetailPage() {
               <DataItem label="PPPoE username" value={c.pppoeUsername && (
                 <button onClick={() => copy(c.pppoeUsername!)} className="num inline-flex items-center gap-1.5 hover:text-accent">{c.pppoeUsername} <Copy className="size-3" /></button>
               )} />
+              {onu !== undefined && <LinkedOnu onu={onu} savedSerial={c.onuSerial} onChange={changeOnu} busy={linkOnu.isPending} />}
               <DataItem label="ONU serial number" value={c.onuSerial && (
                 <button onClick={() => copy(c.onuSerial!)} className="num inline-flex items-center gap-1.5 hover:text-accent">{c.onuSerial} <Copy className="size-3" /></button>
               )} />

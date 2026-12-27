@@ -422,6 +422,11 @@ export interface Onu {
   lastSeenAt: string;
 }
 
+/** The ONU linked to a customer (GET /customers/:id/onu). */
+export interface CustomerOnu extends Onu {
+  olt: Pick<Olt, 'id' | 'name'>;
+}
+
 export interface OltTestResult {
   sysName: string | null;
   sysDescr: string | null;
